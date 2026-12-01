@@ -164,6 +164,10 @@ table.matrix tr.ergebnis-hilfe th, table.matrix tr.ergebnis-hilfe td, table.matr
 table.matrix tr.ergebnis th, table.matrix tr.ergebnis-hilfe th, table.matrix tr.kumuliert th, table.matrix tr.lauf th { position: sticky; left: 0; }
 table.matrix tr.lauf th, table.matrix tr.lauf td { font-size: .8rem; color: var(--leise); font-style: italic; background: #fbfcfd; font-weight: 400; padding-top: .1rem; padding-bottom: .1rem; }
 table.matrix tr.lauf td.neg { color: var(--rot); }
+table.matrix tr.zwischen th, table.matrix tr.zwischen td { font-weight: 700; background: #e3edf7; border-bottom: 2px solid #9fb6cf; }
+table.matrix tr.zwischen th { position: sticky; left: 0; color: var(--blau); }
+table.matrix tr.zwischen.letzte th, table.matrix tr.zwischen.letzte td { font-weight: 800; background: #d3e3f3; font-size: .95rem; }
+table.matrix tr.zwischen td.neg { color: var(--rot); }
 table.matrix tr.ergebnis.kumuliert th, table.matrix tr.ergebnis.kumuliert td { background: #e9f1f9; }
 table.matrix tr.ergebnis td.neg, table.matrix tr.ergebnis th.neg { color: var(--rot); }
 table.matrix .schnitt { color: var(--leise); font-size: .85rem; border-left: 1px dashed var(--linie); }

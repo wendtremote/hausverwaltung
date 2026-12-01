@@ -186,12 +186,14 @@ export function matrix(daten, bereichId, jahr, { heute = heuteIso(), modus = 'pr
       if (g.gruppe.art === 'einnahme') { einnahmen[i] += c; ergebnis[i] += c; }
       if (g.gruppe.art === 'ausgabe') { ausgaben[i] += c; ergebnis[i] -= c; }
     });
+    // Wirkung der Gruppe auf das Ergebnis je Monat (+ Einnahme, − Ausgabe, ohne Darlehensnehmer-Buchungen)
+    g.wirkung = g.summen.map(c => (g.gruppe.art === 'einnahme' ? c : g.gruppe.art === 'ausgabe' ? -c : 0));
     for (const z of g.zeilen) z.monate.forEach((zelle, i) => {
       for (const b of zelle.buchungen) {
         if (!b.personId || !zaehlt(b, modus) || (g.gruppe.art !== 'einnahme' && g.gruppe.art !== 'ausgabe')) continue;
         const c = inCent(b.betrag);
-        if (g.gruppe.art === 'einnahme') { einnahmen[i] -= c; ergebnis[i] -= c; verliehen[i] -= c; }
-        else { ausgaben[i] -= c; ergebnis[i] += c; verliehen[i] += c; }
+        if (g.gruppe.art === 'einnahme') { einnahmen[i] -= c; ergebnis[i] -= c; verliehen[i] -= c; g.wirkung[i] -= c; }
+        else { ausgaben[i] -= c; ergebnis[i] += c; verliehen[i] += c; g.wirkung[i] += c; }
       }
     });
   }

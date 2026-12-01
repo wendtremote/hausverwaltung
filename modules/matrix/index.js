@@ -4,7 +4,7 @@ import { betrag, ausCent, MONATE, MONATE_KURZ, heuteIso, isoAus } from '../../co
 import { matrix, buchungenMitBeleg } from '../../core/calc.js';
 import { aendereBuchung, loescheBuchungen, legeBuchungAn, betragFeld, datumFeld, statusKnopf, kontoOptionen } from '../../core/widgets.js';
 
-let laufend = (() => { try { return localStorage.getItem('hv.matrix.laufend') !== '0'; } catch { return true; } })();
+let laufend = (() => { try { return localStorage.getItem('hv.matrix.laufend') === '1'; } catch { return false; } })();
 // Laufende Summe; Monate nach dem letzten Monat mit Werten bleiben leer (null)
 const lauf = (werte, bis = werte.findLastIndex(c => c)) => { let x = 0; return werte.map((c, i) => (i > bis ? null : (x += c))); };
 const zahlOderLeer = c => (c === null ? '' : betrag(ausCent(c)));
@@ -49,7 +49,8 @@ export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv }) {
   const body = [];
   const schnitt = werte => { const n = werte.filter(c => c).length; return n ? Math.round(werte.reduce((a, b) => a + b, 0) / n) : 0; };
   const schnittZelle = werte => h('td.zahl.schnitt', schnitt(werte) ? betrag(ausCent(schnitt(werte))) : '');
-  for (const g of m.gruppen) {
+  const zwischen = Array(12).fill(0);
+  m.gruppen.forEach((g, gi) => {
     body.push(h('tr.gruppe', h('th', { colspan: 15 }, g.gruppe.name, ARTHINWEIS[g.gruppe.art] ? h('small', ` (${ARTHINWEIS[g.gruppe.art]})`) : null)));
     for (const z of g.zeilen) {
       if (!interaktiv && z.monate.every(c => !c.anzahl)) continue; // Druck: leere Zeilen weglassen
@@ -66,8 +67,26 @@ export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv }) {
       body.push(h('tr.ka-zeile', label, zellen, h('td.zahl.summe', betrag(ausCent(z.summe), { leerBeiNull: true })), schnittZelle(z.monate.map(c => c.cent))));
     }
     body.push(h('tr.summe.art-' + g.gruppe.art, h('th', g.gruppe.summenText || 'Summe ' + g.gruppe.name), g.summen.map(c => h('td.zahl', betrag(ausCent(c)))), h('td.zahl.summe', betrag(ausCent(g.summe))), schnittZelle(g.summen)));
+    // Zwischensumme nach jedem Block: Einnahmen zusammen, dann je Kostenblock (Darlehen Zins + Tilgung = ein Block)
+    if (g.gruppe.art === 'einnahme' || g.gruppe.art === 'ausgabe') {
+      g.wirkung.forEach((c, i) => { zwischen[i] += c; });
+      const naechste = m.gruppen[gi + 1];
+      const darlehen = x => x?.gruppe.art === 'ausgabe' && x.gruppe.id.startsWith('darlehen_');
+      const rest = m.gruppen.slice(gi + 1).some(x => x.gruppe.art === 'einnahme' || x.gruppe.art === 'ausgabe');
+      let titel = null;
+      if (g.gruppe.art === 'einnahme') {
+        if (naechste?.gruppe.art !== 'einnahme' && m.gruppen.filter(x => x.gruppe.art === 'einnahme').length > 1) titel = '= Summe aller Einnahmen';
+      } else if (!(darlehen(g) && darlehen(naechste))) {
+        titel = rest ? `= Zwischensumme nach ${darlehen(g) ? 'Darlehen' : g.gruppe.name}` : '= Gewinn / Verlust';
+      }
+      if (titel) {
+        const ges = zwischen.reduce((x, y) => x + y, 0);
+        body.push(h('tr.zwischen' + (rest ? '' : '.letzte'), h('th', { title: 'Einnahmen minus alle Ausgaben bis zu dieser Zeile' }, titel),
+          zwischen.map(c => h('td.zahl' + (c < 0 ? '.neg' : ''), betrag(ausCent(c)))), h('td.zahl.summe' + (ges < 0 ? '.neg' : ''), betrag(ausCent(ges))), h('td.schnitt')));
+      }
+    }
     if (laufend && g.summen.some(c => c)) body.push(h('tr.lauf', h('th', '… seit Januar'), lauf(g.summen).map(c => h('td.zahl' + (c < 0 ? '.neg' : ''), zahlOderLeer(c))), h('td.zahl.summe'), h('td.schnitt')));
-  }
+  });
   const reihe = (titel, werte, gesamt, cls, { mitSchnitt = true, titelHinweis = null } = {}) => h('tr.' + cls, h('th', titelHinweis ? { title: titelHinweis } : null, titel), werte.map(c => h('td.zahl' + (c < 0 ? '.neg' : ''), zahlOderLeer(c))), h('td.zahl.summe' + (gesamt < 0 ? '.neg' : ''), gesamt === null ? '' : betrag(ausCent(gesamt))), mitSchnitt ? schnittZelle(werte) : h('td.schnitt'));
   body.push(
     h('tr.abstand', h('td', { colspan: 15 })),

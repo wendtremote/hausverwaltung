@@ -57,6 +57,8 @@
   table.matrix td.ueberfaellig { color: #b00; }
   table.matrix td.summe { font-weight: 700; }
   table.matrix .komm, table.matrix .anzahl { display: none; }
+  table.matrix tr.zwischen th, table.matrix tr.zwischen td { font-weight: 700; border-bottom: .8pt solid #000; background: #eef3f8; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table.matrix tr.zwischen.letzte th, table.matrix tr.zwischen.letzte td { font-weight: 800; border-top: 1pt solid #000; }
   table.matrix tr.lauf th, table.matrix tr.lauf td { font-style: italic; color: #555; font-size: 6.5pt; }
   table.matrix .schnitt { color: #444; font-size: 6.5pt; border-left: .3pt dashed #999; }
   table.matrix tr.abstand td { border: none; height: 1.5mm; }

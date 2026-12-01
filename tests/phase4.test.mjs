@@ -204,3 +204,15 @@ test('Excel-Export: gültige ZIP/XLSX-Datei, CSV mit deutschem Zahlformat', () =
   assert.equal(csv([['a;b', 1.5, null], [{ text: 'x' }, -2]]), '﻿"a;b";1,5;\r\nx;-2');
   assert.equal(zip([{ name: 'a.txt', daten: 'hallo' }]).length, 30 + 5 + 5 + 46 + 5 + 22);
 });
+
+test('Monatsmatrix: Zwischensummen der Gruppen laufen genau auf das Ergebnis aus', async () => {
+  const { matrix, ergebnisse } = await import('../core/calc.js');
+  const d = daten();
+  d.personen.push({ id: 'p1', name: 'Anna' });
+  d.buchungen.push(neueBuchung({ kostenartId: 'r1', bereichId: 'haus1', datum: '2026-08-01', betrag: 300, status: 'bezahlt', personId: 'p1' }));
+  const m = matrix(d, 'haus1', 2026, { modus: 'ist' });
+  const zwischen = Array(12).fill(0);
+  for (const g of m.gruppen) g.wirkung.forEach((c, i) => { zwischen[i] += c; });
+  assert.deepEqual(zwischen, m.ergebnis);
+  assert.equal(m.summeErgebnis, ergebnisse(d, { von: '2026-01-01', bis: '2026-12-31' }).je.haus1.ergebnis);
+});
