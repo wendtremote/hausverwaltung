@@ -104,7 +104,7 @@ function render(el, ctx, params) {
   const alleGewaehlt = liste.length > 0 && liste.every(b => auswahl.has(b.id));
   const kopf = h('tr',
     h('th.sel', h('input', { type: 'checkbox', title: 'Alle auswählen', checked: alleGewaehlt, onchange: e => { liste.forEach(b => e.target.checked ? auswahl.add(b.id) : auswahl.delete(b.id)); ctx.app.zeigeSeite({ scrollBehalten: true }); } })),
-    h('th', 'Datum'), h('th', 'Bereich'), h('th', 'Kostenart'), h('th.zahl', 'Betrag'), h('th', 'Konto'), h('th', 'Status'), h('th', 'Kommentar'), h('th', ''), h('th', ''));
+    h('th', 'Datum'), h('th', 'Bereich'), h('th', 'Kostenart'), h('th.zahl', 'Betrag'), h('th', 'Konto'), h('th', 'Status'), h('th', 'Kommentar'), h('th.mitte', { title: 'Handlungsbedarf: Häkchen setzen, wenn bei dieser Buchung noch etwas zu tun ist' }, '⚑ zu tun'), h('th', ''));
   const heute = heuteIso();
   const mitBeleg = buchungenMitBeleg(store.daten);
   const zeilen = liste.slice(0, anzeigeLimit).map((b, i) => {
@@ -120,7 +120,7 @@ function render(el, ctx, params) {
       ctx.app.zeigeSeite({ scrollBehalten: true });
     });
     const hb = b.handlungsbedarf && !b.handlungsbedarf.erledigt;
-    const tr = h('tr' + (auswahl.has(b.id) ? '.gewaehlt' : '') + (b.status === 'geplant' ? '.geplant' : '') + (b.status === 'geplant' && b.datum < heute ? '.ueberfaellig' : ''),
+    const tr = h('tr' + (hb ? '.handlung' : '') + (auswahl.has(b.id) ? '.gewaehlt' : '') + (b.status === 'geplant' ? '.geplant' : '') + (b.status === 'geplant' && b.datum < heute ? '.ueberfaellig' : ''),
       h('td.sel', sel),
       h('td', datumFeld(b.datum, v => aendereBuchung(store, b.id, { datum: v }, 'Datum geändert'), { 'data-fokus': b.id + ':datum' })),
       h('td.bereich', store.bereich(b.bereichId)?.name ?? '?'),
@@ -131,8 +131,11 @@ function render(el, ctx, params) {
       h('td', h('select', { 'data-fokus': b.id + ':konto', onchange: e => aendereBuchung(store, b.id, { kontoId: e.target.value || null }, 'Konto geändert') }, kontoOptionen(store, b.kontoId))),
       h('td', statusKnopf(b.status, v => aendereBuchung(store, b.id, { status: v }, v === 'bezahlt' ? 'Als bezahlt markiert' : 'Als geplant markiert'), { 'data-fokus': b.id + ':status' })),
       h('td', h('input.kommentar', { type: 'text', value: b.kommentar || '', 'data-fokus': b.id + ':komm', onchange: e => aendereBuchung(store, b.id, { kommentar: e.target.value }, 'Kommentar geändert') })),
-      h('td', h('button.symbol' + (hb ? '.aktiv' : ''), { type: 'button', title: hb ? `Handlungsbedarf: ${b.handlungsbedarf.text}${b.handlungsbedarf.frist ? ' (bis ' + datum(b.handlungsbedarf.frist) + ')' : ''}` : 'Handlungsbedarf markieren', onclick: () => handlungsbedarfDialog(store, b) }, '⚑')),
-      h('td.nowrap', h('button.symbol', { type: 'button', title: 'Auf mehrere Kostenarten aufteilen', onclick: () => teileBuchung(store, b) }, '✂'), h('button.symbol.loeschen', { type: 'button', title: 'Löschen (rückgängig machbar)', onclick: () => loescheBuchungen(store, [b.id]) }, '🗑')),
+      h('td.mitte.nowrap.handlung-zelle',
+        h('input', { type: 'checkbox', checked: !!hb, title: hb ? `Handlungsbedarf${b.handlungsbedarf.text ? ': ' + b.handlungsbedarf.text : ''}${b.handlungsbedarf.frist ? ' (bis ' + datum(b.handlungsbedarf.frist) + ')' : ''} – Häkchen weg = erledigt` : 'Handlungsbedarf: hier ist noch etwas zu tun', onchange: e => setzeHandlung(store, b, e.target.checked) }),
+        h('button.symbol' + (hb ? '.aktiv' : ''), { type: 'button', title: 'Was ist zu tun? Frist eintragen …', onclick: () => handlungsbedarfDialog(store, b) }, '✎')),
+      h('td.nowrap', h('button.symbol', { type: 'button', title: 'In der Monatsmatrix zeigen', onclick: () => ctx.navigiere('matrix', { bereich: b.bereichId, jahr: b.datum.slice(0, 4), ka: b.kostenartId, monat: +b.datum.slice(5, 7) }) }, '▦'),
+        h('button.symbol', { type: 'button', title: 'Auf mehrere Kostenarten aufteilen', onclick: () => teileBuchung(store, b) }, '✂'), h('button.symbol.loeschen', { type: 'button', title: 'Löschen (rückgängig machbar)', onclick: () => loescheBuchungen(store, [b.id]) }, '🗑')),
     );
     tr.addEventListener('contextmenu', ev => kontextmenue(ev, [
       { text: b.status === 'bezahlt' ? 'Als geplant markieren' : 'Als bezahlt markieren', fn: () => aendereBuchung(store, b.id, { status: b.status === 'bezahlt' ? 'geplant' : 'bezahlt' }) },
@@ -192,6 +195,13 @@ async function darlehensnehmerDialog(store, b) {
     h('p', 'Haben Sie das für eine Person bezahlt, die es zurückzahlen soll (z. B. Heimkosten)? Dann zählt die Buchung als Darlehen an diese Person und nicht im Ergebnis. Eine Einnahme mit Darlehensnehmer gilt als Rückzahlung.'),
     h('label', 'Person', sel)), knoepfe: [{ text: 'Abbrechen', wert: null }, { text: 'Übernehmen', wert: true, art: 'primaer' }] });
   if (w) aendereBuchung(store, b.id, { personId: sel.value || null }, sel.value ? 'Darlehensnehmer gesetzt' : 'Darlehensnehmer entfernt');
+}
+
+/** Häkchen „Handlungsbedarf“: an = offen (Text und Frist bleiben erhalten), aus = erledigt */
+function setzeHandlung(store, b, an) {
+  const alt = b.handlungsbedarf || {};
+  aendereBuchung(store, b.id, { handlungsbedarf: an ? { text: alt.text || '', frist: alt.frist || null, erledigt: false } : { ...alt, erledigt: true, erledigtAm: new Date().toISOString() } },
+    an ? 'Handlungsbedarf markiert' : 'Handlungsbedarf erledigt');
 }
 
 async function handlungsbedarfDialog(store, b) {

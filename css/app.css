@@ -651,3 +651,7 @@ table.matrix tr.ka-zeile.markiert > * { background: var(--cfff3cd) !important; }
 table.matrix tr.ka-zeile.markiert th.ka { font-weight: 700; box-shadow: inset 4px 0 0 var(--blau); }
 a.mietstatus-link { color: inherit; text-decoration: none; display: inline-flex; gap: .35rem; align-items: center; border-radius: 4px; padding: .1rem .25rem; }
 a.mietstatus-link:hover { background: var(--blau-hell); text-decoration: underline; }
+table.journal tr.handlung > td { background: var(--cfff3cd); }
+table.journal tr.handlung > td:first-child { box-shadow: inset 4px 0 0 var(--ce3a008); }
+td.handlung-zelle input { width: 1.15rem; height: 1.15rem; vertical-align: middle; }
+table.matrix td.zelle.ziel { outline: 3px solid var(--ce3a008); outline-offset: -3px; }

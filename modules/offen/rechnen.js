@@ -11,7 +11,7 @@ export function offenePunkte(daten, { mitErledigten = false } = {}) {
   for (const b of daten.buchungen) {
     const hb = b.handlungsbedarf;
     if (!hb || (hb.erledigt && !mitErledigten)) continue;
-    out.push({ typ: 'buchung', id: b.id, text: hb.text || 'Handlungsbedarf', notiz: '', frist: hb.frist || null, erledigt: !!hb.erledigt, erledigtAm: hb.erledigtAm || null, bereichId: b.bereichId, kostenart: ka.get(b.kostenartId) || null, buchung: b });
+    out.push({ typ: 'buchung', id: b.id, text: hb.text || `Handlungsbedarf: ${ka.get(b.kostenartId)?.name || 'Buchung'} ${String(b.betrag).replace('.', ',')} € vom ${b.datum.split('-').reverse().join('.')}`, notiz: '', frist: hb.frist || null, erledigt: !!hb.erledigt, erledigtAm: hb.erledigtAm || null, bereichId: b.bereichId, kostenart: ka.get(b.kostenartId) || null, buchung: b });
   }
   return out.sort((a, b) => (a.erledigt - b.erledigt) || (a.frist || '9999').localeCompare(b.frist || '9999') || a.text.localeCompare(b.text, 'de'));
 }

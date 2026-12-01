@@ -107,3 +107,16 @@ test('Überzahlung bleibt als Guthaben und deckt den Folgemonat', () => {
   const b = mietampel(d, d.mieter[0], 2026, { heute: '2026-07-15' });
   assert.equal(b[6].status, 'gruen'); assert.equal(b[7].status, 'gruen'); assert.equal(b[7].ausGuthaben, 90000); assert.equal(b[8].status, 'offen');
 });
+
+test('Handlungsbedarf per Häkchen erscheint unter Offene Punkte', async () => {
+  const { offenePunkte } = await import('../modules/offen/rechnen.js');
+  const d = daten();
+  const b = buche(d, 'kw', '2026-11-02', 45.1);
+  b.handlungsbedarf = { text: '', frist: null, erledigt: false };
+  const p = offenePunkte(d);
+  assert.equal(p.length, 1);
+  assert.match(p[0].text, /Handlungsbedarf: Wasser 45,1 € vom 02.11.2026/);
+  b.handlungsbedarf = { ...b.handlungsbedarf, erledigt: true };
+  assert.equal(offenePunkte(d).length, 0);
+  assert.equal(offenePunkte(d, { mitErledigten: true }).length, 1);
+});
