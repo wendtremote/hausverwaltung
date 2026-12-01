@@ -57,5 +57,7 @@
   table.matrix td.ueberfaellig { color: #b00; }
   table.matrix td.summe { font-weight: 700; }
   table.matrix .komm, table.matrix .anzahl { display: none; }
+  table.matrix tr.lauf th, table.matrix tr.lauf td { font-style: italic; color: #555; font-size: 6.5pt; }
+  table.matrix .schnitt { color: #444; font-size: 6.5pt; border-left: .3pt dashed #999; }
   table.matrix tr.abstand td { border: none; height: 1.5mm; }
 }

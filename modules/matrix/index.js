@@ -4,6 +4,10 @@ import { betrag, ausCent, MONATE, MONATE_KURZ, heuteIso, isoAus } from '../../co
 import { matrix, buchungenMitBeleg } from '../../core/calc.js';
 import { aendereBuchung, loescheBuchungen, legeBuchungAn, betragFeld, datumFeld, statusKnopf, kontoOptionen } from '../../core/widgets.js';
 
+let laufend = (() => { try { return localStorage.getItem('hv.matrix.laufend') !== '0'; } catch { return true; } })();
+// Laufende Summe; Monate nach dem letzten Monat mit Werten bleiben leer (null)
+const lauf = (werte, bis = werte.findLastIndex(c => c)) => { let x = 0; return werte.map((c, i) => (i > bis ? null : (x += c))); };
+const zahlOderLeer = c => (c === null ? '' : betrag(ausCent(c)));
 const ARTHINWEIS = { neutral: 'zählt nicht im Ergebnis', forderung: 'zählt nicht im Ergebnis – Forderung' };
 
 function render(el, ctx, params) {
@@ -25,9 +29,10 @@ function render(el, ctx, params) {
       h('div.tabs', bereiche.map(b => h('button' + (b.id === bereichId ? '.aktiv' : ''), { type: 'button', onclick: () => setze({ bereich: b.id }) }, b.name, b.beschreibung ? h('small', ' ' + b.beschreibung) : null))),
       h('label.feld', h('span', 'Jahr'), h('select', { onchange: e => setze({ jahr: e.target.value }) }, optionen(jahrAuswahl(store, jahr).map(j => ({ wert: j, text: j })), jahr))),
       h('label.feld', h('span', 'Werte'), h('select', { onchange: e => setze({ modus: e.target.value }) }, optionen([{ wert: 'prognose', text: 'Ist + geplant' }, { wert: 'ist', text: 'Nur Ist (bezahlt)' }], modus))),
+      h('label.check', { title: 'Zeigt unter jeder Summe, wie viel seit Januar zusammengekommen ist' }, h('input', { type: 'checkbox', checked: laufend, onchange: e => { laufend = e.target.checked; try { localStorage.setItem('hv.matrix.laufend', laufend ? '1' : '0'); } catch { /* egal */ } ctx.app.zeigeSeite({ scrollBehalten: true }); } }), ' laufende Summen seit Januar'),
       h('div.legende', h('span.l-bezahlt', '1.234,00 bezahlt'), h('span.l-geplant', '1.234,00 geplant'), h('span.l-ueberfaellig', '1.234,00 überfällig'), h('span', '💬 Kommentar')),
     ),
-    h('p.hilfe', 'Klick auf eine Zelle: Beträge ansehen, ändern oder neu eintragen. Rechtsklick: weitere Aktionen.'),
+    h('p.hilfe', 'Klick auf eine Zelle: Beträge ansehen, ändern oder neu eintragen. Rechtsklick: weitere Aktionen. „seit Januar“ = alle Monate bis einschließlich dieses Monats zusammengezählt (z. B. bei April: Januar + Februar + März + April). Rechts: Jahressumme und Durchschnitt je Monat.'),
     h('div.tabelle-scroll.matrix-scroll', tabelle(ctx, m, { bereichId, jahr, heute, interaktiv: true })),
   );
 }
@@ -40,10 +45,12 @@ function jahrAuswahl(store, jahr) {
 /** Tabelle bauen – für Bildschirm (interaktiv) und Druck */
 export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv }) {
   const { store } = ctx;
-  const kopf = h('tr', h('th.ka', 'Kostenart'), MONATE.map((mn, i) => h('th.zahl', { title: mn }, MONATE_KURZ[i])), h('th.zahl.summe', 'Summe'));
+  const kopf = h('tr', h('th.ka', 'Kostenart'), MONATE.map((mn, i) => h('th.zahl', { title: mn }, MONATE_KURZ[i])), h('th.zahl.summe', 'Summe'), h('th.zahl.schnitt', { title: 'Durchschnitt je Monat (Jahressumme ÷ Monate mit Werten)' }, 'Ø Monat'));
   const body = [];
+  const schnitt = werte => { const n = werte.filter(c => c).length; return n ? Math.round(werte.reduce((a, b) => a + b, 0) / n) : 0; };
+  const schnittZelle = werte => h('td.zahl.schnitt', schnitt(werte) ? betrag(ausCent(schnitt(werte))) : '');
   for (const g of m.gruppen) {
-    body.push(h('tr.gruppe', h('th', { colspan: 14 }, g.gruppe.name, ARTHINWEIS[g.gruppe.art] ? h('small', ` (${ARTHINWEIS[g.gruppe.art]})`) : null)));
+    body.push(h('tr.gruppe', h('th', { colspan: 15 }, g.gruppe.name, ARTHINWEIS[g.gruppe.art] ? h('small', ` (${ARTHINWEIS[g.gruppe.art]})`) : null)));
     for (const z of g.zeilen) {
       if (!interaktiv && z.monate.every(c => !c.anzahl)) continue; // Druck: leere Zeilen weglassen
       const k = z.kostenart;
@@ -56,20 +63,23 @@ export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv }) {
         { text: k.ausgeblendet ? 'Wieder einblenden' : 'Ausblenden', fn: () => store.aendere(k.ausgeblendet ? 'Kostenart eingeblendet' : 'Kostenart ausgeblendet', d => { const x = d.kostenarten.find(y => y.id === k.id); x.ausgeblendet = !x.ausgeblendet; }) },
       ]));
       const zellen = z.monate.map((c, mi) => zelle(ctx, c, { k, jahr, monat: mi + 1, heute, interaktiv }));
-      body.push(h('tr.ka-zeile', label, zellen, h('td.zahl.summe', betrag(ausCent(z.summe), { leerBeiNull: true }))));
+      body.push(h('tr.ka-zeile', label, zellen, h('td.zahl.summe', betrag(ausCent(z.summe), { leerBeiNull: true })), schnittZelle(z.monate.map(c => c.cent))));
     }
-    body.push(h('tr.summe.art-' + g.gruppe.art, h('th', g.gruppe.summenText || 'Summe ' + g.gruppe.name), g.summen.map(c => h('td.zahl', betrag(ausCent(c)))), h('td.zahl.summe', betrag(ausCent(g.summe)))));
+    body.push(h('tr.summe.art-' + g.gruppe.art, h('th', g.gruppe.summenText || 'Summe ' + g.gruppe.name), g.summen.map(c => h('td.zahl', betrag(ausCent(c)))), h('td.zahl.summe', betrag(ausCent(g.summe))), schnittZelle(g.summen)));
+    if (laufend && g.summen.some(c => c)) body.push(h('tr.lauf', h('th', '… seit Januar'), lauf(g.summen).map(c => h('td.zahl' + (c < 0 ? '.neg' : ''), zahlOderLeer(c))), h('td.zahl.summe'), h('td.schnitt')));
   }
-  const reihe = (titel, werte, gesamt, cls) => h('tr.' + cls, h('th', titel), werte.map(c => h('td.zahl' + (c < 0 ? '.neg' : ''), betrag(ausCent(c)))), h('td.zahl.summe' + (gesamt < 0 ? '.neg' : ''), gesamt === null ? '' : betrag(ausCent(gesamt))));
+  const reihe = (titel, werte, gesamt, cls, { mitSchnitt = true, titelHinweis = null } = {}) => h('tr.' + cls, h('th', titelHinweis ? { title: titelHinweis } : null, titel), werte.map(c => h('td.zahl' + (c < 0 ? '.neg' : ''), zahlOderLeer(c))), h('td.zahl.summe' + (gesamt < 0 ? '.neg' : ''), gesamt === null ? '' : betrag(ausCent(gesamt))), mitSchnitt ? schnittZelle(werte) : h('td.schnitt'));
   body.push(
-    h('tr.abstand', h('td', { colspan: 14 })),
-    reihe('Einnahmen', m.einnahmen, m.summeEinnahmen, 'ergebnis-hilfe'),
-    reihe('Ausgaben', m.ausgaben, m.summeAusgaben, 'ergebnis-hilfe'),
+    h('tr.abstand', h('td', { colspan: 15 })),
+    reihe('Einnahmen gesamt', m.einnahmen, m.summeEinnahmen, 'ergebnis-hilfe', { titelHinweis: 'Alle Einnahme-Gruppen (z. B. Miete, Nebenkosten, sonstige Einnahmen)' }),
+    laufend ? reihe('… seit Januar', lauf(m.einnahmen), null, 'lauf', { mitSchnitt: false }) : null,
+    reihe('Ausgaben gesamt', m.ausgaben, m.summeAusgaben, 'ergebnis-hilfe', { titelHinweis: 'Alle Ausgabe-Gruppen (Kosten, Darlehen Zins und Tilgung, Reparaturen). Umbuchungen und Privatentnahmen zählen nicht.' }),
+    laufend ? reihe('… seit Januar', lauf(m.ausgaben), null, 'lauf', { mitSchnitt: false }) : null,
     m.verliehen?.some(c => c) ? reihe('davon verliehen (Darlehensnehmer, nicht im Ergebnis)', m.verliehen, m.summeVerliehen, 'ergebnis-hilfe') : null,
-    reihe('Gewinn / Verlust', m.ergebnis, m.summeErgebnis, 'ergebnis'),
-    reihe('Gewinn kumuliert', m.kumuliert, null, 'kumuliert'),
+    reihe('Gewinn / Verlust im Monat', m.ergebnis, m.summeErgebnis, 'ergebnis', { titelHinweis: 'Einnahmen minus Ausgaben des Monats' }),
+    reihe('Gewinn / Verlust seit Januar', lauf(m.ergebnis, Math.max(m.einnahmen.findLastIndex(c => c), m.ausgaben.findLastIndex(c => c))), m.summeErgebnis, 'ergebnis.kumuliert', { mitSchnitt: false, titelHinweis: 'Alle Monate bis einschließlich dieses Monats zusammengezählt. Der Wert im Dezember ist das Jahresergebnis.' }),
   );
-  if (!m.gruppen.length) body.unshift(h('tr', h('td.leer', { colspan: 14 }, 'Noch keine Kostenarten in diesem Bereich. Legen Sie sie unter „Kostenarten“ an oder importieren Sie die alte Tabelle.')));
+  if (!m.gruppen.length) body.unshift(h('tr', h('td.leer', { colspan: 15 }, 'Noch keine Kostenarten in diesem Bereich. Legen Sie sie unter „Kostenarten“ an oder importieren Sie die alte Tabelle.')));
   return h('table.matrix', h('thead', kopf), h('tbody', body));
 }
 

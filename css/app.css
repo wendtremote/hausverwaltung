@@ -161,7 +161,12 @@ table.matrix tr.summe th { position: sticky; left: 0; }
 table.matrix tr.summe.art-neutral td, table.matrix tr.summe.art-forderung td { color: var(--leise); }
 table.matrix tr.ergebnis th, table.matrix tr.ergebnis td { font-weight: 800; background: #dbe8f5; font-size: .95rem; }
 table.matrix tr.ergebnis-hilfe th, table.matrix tr.ergebnis-hilfe td, table.matrix tr.kumuliert th, table.matrix tr.kumuliert td { background: #f2f6fa; }
-table.matrix tr.ergebnis th, table.matrix tr.ergebnis-hilfe th, table.matrix tr.kumuliert th { position: sticky; left: 0; }
+table.matrix tr.ergebnis th, table.matrix tr.ergebnis-hilfe th, table.matrix tr.kumuliert th, table.matrix tr.lauf th { position: sticky; left: 0; }
+table.matrix tr.lauf th, table.matrix tr.lauf td { font-size: .8rem; color: var(--leise); font-style: italic; background: #fbfcfd; font-weight: 400; padding-top: .1rem; padding-bottom: .1rem; }
+table.matrix tr.lauf td.neg { color: var(--rot); }
+table.matrix tr.ergebnis.kumuliert th, table.matrix tr.ergebnis.kumuliert td { background: #e9f1f9; }
+table.matrix tr.ergebnis td.neg, table.matrix tr.ergebnis th.neg { color: var(--rot); }
+table.matrix .schnitt { color: var(--leise); font-size: .85rem; border-left: 1px dashed var(--linie); }
 table.matrix tr.abstand td { height: .6rem; border: none; }
 table.matrix .ausgeblendet { color: var(--leise); text-decoration: line-through; }
 
