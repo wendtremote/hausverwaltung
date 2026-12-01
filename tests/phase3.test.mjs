@@ -75,9 +75,11 @@ test('Prüfliste: Regel grün, Mieter gelb, Umbuchung, Dublette, unbekannt weiß
   assert.equal(v[1].farbe, 'gelb'); assert.equal(v[1].mieterId, 'm1');
   assert.equal(v[2].farbe, 'gruen'); assert.equal(v[2].kostenartId, '_umbuchung'); assert.equal(v[2].gegenKontoId, 'sparkasse');
   assert.equal(v[3].farbe, 'weiss');
-  // von Hand schon gebucht → ausgeblendet
+  // von Hand schon gebucht → Warnung „möglicherweise doppelt“, Christian entscheidet
   buche(d, 'kw', '2026-03-03', 12, { kontoId: 'commerzbank' });
-  assert.equal(schlageVor(d, 'commerzbank', u[3]).farbe, 'gebucht');
+  const dv = schlageVor(d, 'commerzbank', u[3]);
+  assert.equal(dv.warnung, 'Betrag möglicherweise schon aufgenommen oder doppelt');
+  assert.notEqual(dv.farbe, 'gruen');
   // Regelvorschlag aus dem Namen
   assert.equal(regelVorschlag(u[3], { kostenartId: 'kw' }).enthaelt, 'Unbekannt');
 });

@@ -1,5 +1,7 @@
 // Modul: Buchungsjournal – alle Buchungen filtern, direkt bearbeiten, Mehrfachauswahl, Druck, CSV.
-import { anhaengen, h, optionen, meldung, dialog, herunterladen, kontextmenue } from '../../core/ui.js';
+import { anhaengen, h, optionen, meldung, dialog, herunterladen, kontextmenue, alleKnoepfe } from '../../core/ui.js';
+import { aufteilDialog, loeseKostenart } from '../../core/aufteilen.js';
+import { neueBuchung as nb } from '../../core/model.js';
 import { betrag, datum, ausCent, MONATE, heuteIso } from '../../core/format.js';
 import { filtereBuchungen, indexe, artVon, buchungenMitBeleg } from '../../core/calc.js';
 import {
@@ -130,11 +132,12 @@ function render(el, ctx, params) {
       h('td', statusKnopf(b.status, v => aendereBuchung(store, b.id, { status: v }, v === 'bezahlt' ? 'Als bezahlt markiert' : 'Als geplant markiert'), { 'data-fokus': b.id + ':status' })),
       h('td', h('input.kommentar', { type: 'text', value: b.kommentar || '', 'data-fokus': b.id + ':komm', onchange: e => aendereBuchung(store, b.id, { kommentar: e.target.value }, 'Kommentar geändert') })),
       h('td', h('button.symbol' + (hb ? '.aktiv' : ''), { type: 'button', title: hb ? `Handlungsbedarf: ${b.handlungsbedarf.text}${b.handlungsbedarf.frist ? ' (bis ' + datum(b.handlungsbedarf.frist) + ')' : ''}` : 'Handlungsbedarf markieren', onclick: () => handlungsbedarfDialog(store, b) }, '⚑')),
-      h('td', h('button.symbol.loeschen', { type: 'button', title: 'Löschen (rückgängig machbar)', onclick: () => loescheBuchungen(store, [b.id]) }, '🗑')),
+      h('td.nowrap', h('button.symbol', { type: 'button', title: 'Auf mehrere Kostenarten aufteilen', onclick: () => teileBuchung(store, b) }, '✂'), h('button.symbol.loeschen', { type: 'button', title: 'Löschen (rückgängig machbar)', onclick: () => loescheBuchungen(store, [b.id]) }, '🗑')),
     );
     tr.addEventListener('contextmenu', ev => kontextmenue(ev, [
       { text: b.status === 'bezahlt' ? 'Als geplant markieren' : 'Als bezahlt markieren', fn: () => aendereBuchung(store, b.id, { status: b.status === 'bezahlt' ? 'geplant' : 'bezahlt' }) },
       { text: 'Duplizieren', fn: () => legeBuchungAn(store, { ...b, id: undefined }, 'Buchung dupliziert') },
+      { text: '✂ Aufteilen …', fn: () => teileBuchung(store, b) },
       ...(store.daten.personen.length && art !== 'neutral' ? [{ text: 'Darlehensnehmer …', fn: () => darlehensnehmerDialog(store, b) }] : []),
       { text: 'In Monatsmatrix zeigen', fn: () => ctx.navigiere('matrix', { bereich: b.bereichId, jahr: b.datum.slice(0, 4) }) },
       { text: 'Handlungsbedarf …', fn: () => handlungsbedarfDialog(store, b) },
@@ -164,6 +167,7 @@ function render(el, ctx, params) {
         h('button', { type: 'button', onclick: () => ctx.drucke('journal', { filter: f, params: p }) }, '🖨 Drucken'),
         h('button', { type: 'button', onclick: () => csvExport(store, liste) }, '⇩ CSV'))),
     filter, neuZeile, massenleiste,
+    liste.length ? h('div.zeile.auswahlzeile', ...alleKnoepfe(auswahl, liste.map(b => b.id), () => ctx.app.zeigeSeite({ scrollBehalten: true })), h('span.klein.leise', 'Shift-Klick auf ein Häkchen markiert alle Zeilen dazwischen.')) : null,
     h('div.tabelle-scroll', h('table.journal', h('thead', kopf), h('tbody', zeilen))),
     liste.length > anzeigeLimit ? h('button.mehr', { type: 'button', onclick: () => { anzeigeLimit += 500; ctx.app.zeigeSeite({ scrollBehalten: true }); } }, `Weitere ${Math.min(500, liste.length - anzeigeLimit)} anzeigen (${liste.length - anzeigeLimit} verborgen)`) : null,
     liste.length === 0 ? h('p.leer', 'Keine Buchungen für diese Auswahl.') : null,
@@ -254,3 +258,24 @@ export default {
   seiten: [{ pfad: 'journal', titel: 'Journal', symbol: '📒', reihenfolge: 30, render }],
   berichte: [{ id: 'journal', titel: 'Buchungsjournal', format: 'hoch', render: druck }],
 };
+
+/** Eine Buchung auf mehrere Kostenarten aufteilen: die erste Kostenart bleibt in der Buchung, für die weiteren entstehen neue Buchungen */
+async function teileBuchung(store, b) {
+  const cent = Math.round(Math.abs(b.betrag) * 100);
+  const vz = b.betrag < 0 ? -1 : 1;
+  const r = await aufteilDialog(store, { gesamt: cent, teile: [{ kostenartId: b.kostenartId, cent }], titel: `Buchung aufteilen (${betrag(b.betrag)} €)`,
+    info: 'Die erste Zeile bleibt die bisherige Buchung, für jede weitere entsteht eine neue Buchung mit gleichem Datum, Konto und Status.' });
+  if (!r) return;
+  store.aendere('Buchung aufgeteilt', d => {
+    const x = d.buchungen.find(y => y.id === b.id);
+    if (!x) return;
+    r.teile.forEach((t, i) => {
+      const kId = loeseKostenart(d, t.kostenartId);
+      const k = d.kostenarten.find(y => y.id === kId);
+      if (!k) return;
+      if (i === 0) Object.assign(x, { kostenartId: k.id, bereichId: k.bereichId, betrag: vz * t.cent / 100, geaendertAm: new Date().toISOString() });
+      else d.buchungen.push({ ...nb({ datum: x.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: vz * t.cent / 100, kontoId: x.kontoId, status: x.status, kommentar: x.kommentar ? x.kommentar + ' (aufgeteilt)' : 'aufgeteilt', quelle: x.quelle, mieterId: k.mieterId ?? null, personId: k.personId ?? null }), ...(x.bankName ? { bankName: x.bankName } : {}) });
+    });
+  });
+  meldung(`Buchung in ${r.teile.length} Teile aufgeteilt.`, { art: 'ok', aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
+}

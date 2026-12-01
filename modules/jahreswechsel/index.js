@@ -1,5 +1,5 @@
 // Modul: Jahreswechsel – Vorlagen fürs neue Jahr, offene Buchungen des alten Jahres, Mieter prüfen, Abschluss protokollieren.
-import { anhaengen, h, optionen, meldung, bestaetige } from '../../core/ui.js';
+import { anhaengen, h, optionen, meldung, bestaetige, auswahlHaken, alleKnoepfe } from '../../core/ui.js';
 import { betrag, ausCent, datum, heuteIso, MONATE_KURZ } from '../../core/format.js';
 import { jahreswechselPruefung, fuehreJahreswechselAus, centSumme } from './rechnen.js';
 
@@ -18,6 +18,7 @@ function render(el, ctx, params) {
   const p = jahreswechselPruefung(store.daten, jahr);
   if (zustand.jahr !== jahr) Object.assign(zustand, { jahr, gewaehlt: new Set(p.vorschlaege.filter(v => v.gleichbleibend).map(v => v.kostenart.id)), geplante: {} });
   const jahre = [...new Set([...store.jahre(), new Date().getFullYear() - 1])].sort();
+  const neu = () => ctx.app.zeigeSeite({ scrollBehalten: true });
   const mk = s => `${MONATE_KURZ[+s.slice(5) - 1]} ${s.slice(0, 4)}`;
 
   const ausfuehren = async () => {
@@ -39,10 +40,11 @@ function render(el, ctx, params) {
     h('section.karte', h('h2', `1. Wiederkehrende Zahlungen für ${p.neu}`),
       h('p.klein', `${store.daten.vorlagen.filter(v => v.aktiv).length} aktive Vorlagen. Daraus werden beim Ausführen die geplanten Zahlungen für ${p.neu} angelegt.`),
       p.vorschlaege.length ? [
+        h('div.zeile', ...alleKnoepfe(zustand.gewaehlt, p.vorschlaege.map(x => x.kostenart.id), neu)),
         h('p.hilfe', 'Diese Kostenarten wurden regelmäßig gebucht, haben aber noch keine Vorlage. Angehakte werden als Vorlage übernommen. Vorausgewählt sind nur feste Beträge (z. B. Abschläge, Raten); schwankende wie Lebensmittel bei Bedarf selbst anhaken.'),
         h('table.einfach', h('thead', h('tr', h('th'), h('th', 'Kostenart'), h('th', 'Bereich'), h('th', 'Rhythmus'), h('th.zahl', 'Betrag'), h('th', 'ab'), h('th'))),
           h('tbody', p.vorschlaege.map(v => h('tr',
-            h('td.sel', h('input', { type: 'checkbox', checked: zustand.gewaehlt.has(v.kostenart.id), onchange: ev => { if (ev.target.checked) zustand.gewaehlt.add(v.kostenart.id); else zustand.gewaehlt.delete(v.kostenart.id); } })),
+            h('td.sel', auswahlHaken(zustand.gewaehlt, p.vorschlaege.map(x => x.kostenart.id), p.vorschlaege.indexOf(v), neu)),
             h('td', v.kostenart.name), h('td.leise', store.bereich(v.kostenart.bereichId)?.name), h('td', RHYTHMUS[v.rhythmus]), h('td.zahl', betrag(v.betrag)), h('td', mk(v.start)), h('td.klein.leise', v.gleichbleibend ? 'fester Betrag' : 'Betrag schwankt')))))] : h('p.ok', '✓ Keine neuen Vorschläge.'),
       p.vorlagenEnden.length ? h('ul.hinweise', p.vorlagenEnden.map(v => h('li', `Vorlage ${store.kostenart(v.kostenartId)?.name || '?'} endet ${mk(v.ende)} – noch richtig?`))) : null,
       h('a', { href: '#/zahlungen?ansicht=vorlagen' }, 'Vorlagen bearbeiten →')),

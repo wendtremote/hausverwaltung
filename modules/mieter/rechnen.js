@@ -1,5 +1,6 @@
 // Berechnungen rund um Mieter: Soll je Monat, Zahlungen, Mietampel, Mieterkonto.
 import { inCent, heuteIso } from '../../core/format.js';
+import { neueKostenart } from '../../core/model.js';
 
 const mk = (j, m) => `${j}-${String(m).padStart(2, '0')}`;
 
@@ -11,9 +12,9 @@ export function imVertrag(mieter, monat) {
   return true;
 }
 
-/** Soll (Miete + Nebenkostenvorauszahlung) in Cent für einen Monat; null = kein Soll hinterlegt */
-export function sollImMonat(mieter, monat) {
-  if (!imVertrag(mieter, monat)) return 0;
+/** Soll-Teile in Cent für einen Monat: { miete, nk } (null = nicht hinterlegt); null, wenn außerhalb des Vertrags */
+export function sollTeile(mieter, monat) {
+  if (!imVertrag(mieter, monat)) return null;
   let miete = mieter.sollmiete, nk = mieter.nebenkosten;
   const stufen = [...(mieter.erhoehungen || [])].sort((a, b) => a.ab.localeCompare(b.ab));
   for (const e of stufen) {
@@ -22,8 +23,16 @@ export function sollImMonat(mieter, monat) {
       if (e.nebenkosten !== null && e.nebenkosten !== undefined) nk = e.nebenkosten;
     }
   }
-  if ((miete === null || miete === undefined) && (nk === null || nk === undefined)) return null;
-  return inCent(miete || 0) + inCent(nk || 0);
+  const c = v => (v === null || v === undefined ? null : inCent(v));
+  return { miete: c(miete), nk: c(nk) };
+}
+
+/** Soll (Miete + Nebenkostenvorauszahlung) in Cent für einen Monat; null = kein Soll hinterlegt */
+export function sollImMonat(mieter, monat) {
+  const t = sollTeile(mieter, monat);
+  if (!t) return 0;
+  if (t.miete === null && t.nk === null) return null;
+  return (t.miete || 0) + (t.nk || 0);
 }
 
 /** Bezahlte Mietzahlungen eines Mieters (Gruppe Mieteinnahmen) */
@@ -32,7 +41,8 @@ export function zahlungenVon(daten, mieterId) {
   return daten.buchungen.filter(b => {
     if (b.status !== 'bezahlt') return false;
     const k = kas.get(b.kostenartId);
-    if (!k || k.gruppeId !== 'miete') return false;
+    // Kaltmiete/Gesamtmiete und der abgeteilte Nebenkosten-Anteil (nicht: Nachzahlungen aus Abrechnungen)
+    if (!k || !(k.gruppeId === 'miete' || (k.gruppeId === 'nebenkosten' && b.mietanteil === 'nk'))) return false;
     return (b.mieterId || k.mieterId) === mieterId;
   }).sort((a, b) => a.datum.localeCompare(b.datum));
 }
@@ -45,20 +55,34 @@ export function zahlungenVon(daten, mieterId) {
 export function mietampel(daten, mieter, jahr, { heute = heuteIso() } = {}) {
   const zahlungen = zahlungenVon(daten, mieter.id);
   const heuteMonat = heute.slice(0, 7);
+  // Überzahlung bleibt als Guthaben stehen und deckt die Folgemonate (innerhalb des Jahres)
+  let guthaben = 0;
   return Array.from({ length: 12 }, (_, i) => {
     const monat = mk(jahr, i + 1);
     const imMonat = zahlungen.filter(b => b.datum.startsWith(monat));
     const ist = imMonat.reduce((s, b) => s + inCent(b.betrag), 0);
     const soll = sollImMonat(mieter, monat);
     const faellig = monat <= heuteMonat;
-    let status;
+    const guthabenVorher = guthaben;
+    let status, ausGuthaben = 0;
     if (!imVertrag(mieter, monat)) status = ist ? 'keinSoll' : 'keinVertrag';
     else if (soll === null) status = ist ? 'keinSoll' : (faellig ? 'keinSoll' : 'offen');
-    else if (soll === 0) status = 'gruen';
-    else if (ist >= soll) status = 'gruen';
-    else if (ist > 0) status = 'gelb';
-    else status = faellig ? 'rot' : 'offen';
-    return { monat, soll, ist, rest: soll !== null ? Math.max(0, soll - ist) : null, ueber: soll !== null ? Math.max(0, ist - soll) : 0, status, zahlungen: imMonat, faellig };
+    else {
+      const fehlt = Math.max(0, soll - ist);
+      ausGuthaben = Math.min(fehlt, guthaben);
+      if (ist > 0 || faellig || ausGuthaben >= soll) guthaben = guthaben - ausGuthaben + Math.max(0, ist - soll);
+      else ausGuthaben = 0; // künftiger Monat ohne Zahlung und ohne volles Guthaben: noch offen
+      const gedeckt = ist + ausGuthaben;
+      if (soll === 0 || gedeckt >= soll) status = 'gruen';
+      else if (gedeckt > 0) status = 'gelb';
+      else status = faellig ? 'rot' : 'offen';
+    }
+    return {
+      monat, soll, ist, faellig, status, zahlungen: imMonat,
+      rest: soll !== null ? Math.max(0, soll - ist - ausGuthaben) : null,
+      ueber: soll !== null ? Math.max(0, ist - soll) : 0,
+      ausGuthaben, guthabenVorher, guthaben: soll !== null ? guthaben : guthabenVorher,
+    };
   });
 }
 
@@ -122,4 +146,53 @@ export function mietHinweise(daten, { heute = heuteIso() } = {}) {
 export function mietKostenart(daten, mieter) {
   return daten.kostenarten.find(k => k.mieterId === mieter.id && k.gruppeId === 'miete' && !k.ausgeblendet)
     || daten.kostenarten.find(k => k.mieterId === mieter.id && k.gruppeId === 'miete');
+}
+
+/** Nebenkosten-Kostenart (Gruppe Nebenkosten) eines Mieters, bei Bedarf anlegen (nur in einer Änderung aufrufen) */
+export function nkKostenart(d, mieter, { anlegen = false } = {}) {
+  let k = d.kostenarten.find(x => x.mieterId === mieter.id && x.gruppeId === 'nebenkosten' && !x.ausgeblendet)
+    || d.kostenarten.find(x => x.mieterId === mieter.id && x.gruppeId === 'nebenkosten');
+  if (!k && anlegen) {
+    const m = mietKostenart(d, mieter);
+    k = neueKostenart({ id: 'k_nk_' + mieter.id, name: mieter.name, bereichId: mieter.bereichId, gruppeId: 'nebenkosten', mieterId: mieter.id, sort: m?.sort ?? 5, notiz: 'Nebenkosten-Vorauszahlung' });
+    d.kostenarten.push(k);
+  }
+  return k;
+}
+
+/**
+ * Mietzahlungen in Kaltmiete und Nebenkosten aufteilen (verändert d).
+ * Gilt für neue Zahlungen (CSV, von Hand, einfache Ansicht) auf die Mietzeile eines Mieters – nicht für die aus der alten Tabelle,
+ * dort sind Miete und Nebenkosten schon getrennt.
+ * Ist beim Mieter keine Nebenkosten-Vorauszahlung hinterlegt, bleibt der Betrag Gesamtmiete (mietanteil 'gesamt');
+ * wird sie später eingetragen, werden diese Zahlungen hier automatisch aufgeteilt.
+ * Nebenkosten-Anteil = höchstens die NK-Vorauszahlung des Monats, der Rest ist Kaltmiete.
+ */
+export function teileMietzahlungen(d) {
+  let geteilt = 0;
+  const kas = new Map(d.kostenarten.map(k => [k.id, k]));
+  const mieter = new Map(d.mieter.map(m => [m.id, m]));
+  const neu = [];
+  for (const b of d.buchungen) {
+    if (b.status !== 'bezahlt' || (b.mietanteil && b.mietanteil !== 'gesamt')) continue;
+    if (!b.mietanteil && String(b.quelle || '').startsWith('ods')) continue;
+    const k = kas.get(b.kostenartId);
+    if (!k || k.gruppeId !== 'miete') continue;
+    const m = mieter.get(b.mieterId || k.mieterId);
+    if (!m) continue;
+    const cent = inCent(b.betrag);
+    const t = sollTeile(m, b.datum.slice(0, 7));
+    if (!t || !t.nk || cent <= 0) { if (!b.mietanteil) b.mietanteil = 'gesamt'; continue; }
+    const nkTeil = Math.min(t.nk, cent);
+    const nk = nkKostenart(d, m, { anlegen: true });
+    kas.set(nk.id, nk);
+    b.geaendertAm = new Date().toISOString();
+    if (nkTeil === cent) { Object.assign(b, { kostenartId: nk.id, bereichId: nk.bereichId, mietanteil: 'nk', mieterId: m.id }); geteilt++; continue; }
+    b.betrag = (cent - nkTeil) / 100;
+    b.mietanteil = 'kalt';
+    neu.push({ ...b, id: 'b_nk_' + b.id, mieterId: m.id, kostenartId: nk.id, bereichId: nk.bereichId, betrag: nkTeil / 100, mietanteil: 'nk', belege: [], teilVon: b.id });
+    geteilt++;
+  }
+  d.buchungen.push(...neu);
+  return geteilt;
 }

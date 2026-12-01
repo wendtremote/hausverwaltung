@@ -3,7 +3,7 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 4;
-export const APP_VERSION = '4.1.0 (Phase 4, Commerzbank)';
+export const APP_VERSION = '4.2.0 (Änderungspaket 1)';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
 export const ARTEN = {
@@ -104,6 +104,7 @@ export function neueRegel(werte = {}) {
     mieterId: werte.mieterId ?? null,
     personId: werte.personId ?? null,
     treffer: werte.treffer ?? 0,
+    ...(werte.bargeld ? { bargeld: werte.bargeld } : {}), // Aufteilung: { runden: 100 } = Bargeld auf volle 100 €, Rest = kostenartId
     angelegtAm: werte.angelegtAm ?? new Date().toISOString(),
   };
 }

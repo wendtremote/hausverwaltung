@@ -153,3 +153,31 @@ export function ampel(cent) {
 
 /** Wie el.append, ignoriert aber null/undefined/false und flacht Listen ab */
 export function anhaengen(el, ...kinder) { haengeAn(el, kinder); return el; }
+
+// ---------- Mehrfachauswahl (Häkchen mit Shift-Bereich, Alles markieren / aufheben) ----------
+const letzterHaken = new WeakMap();
+/**
+ * Häkchen für eine Zeile. set: Set der gewählten Schlüssel, alle: Schlüssel aller Zeilen in Anzeige-Reihenfolge,
+ * i: Index dieser Zeile. Shift-Klick markiert (oder entfernt) alle Zeilen zwischen dem letzten Klick und diesem.
+ */
+export function auswahlHaken(set, alle, i, neuZeichnen, attrs = {}) {
+  const el = h('input', { type: 'checkbox', checked: set.has(alle[i]), ...attrs });
+  el.addEventListener('click', e => {
+    const letzter = letzterHaken.get(set);
+    if (e.shiftKey && letzter !== undefined && letzter < alle.length) {
+      const [a, z] = [Math.min(letzter, i), Math.max(letzter, i)];
+      for (let j = a; j <= z; j++) el.checked ? set.add(alle[j]) : set.delete(alle[j]);
+    } else el.checked ? set.add(alle[i]) : set.delete(alle[i]);
+    letzterHaken.set(set, i);
+    neuZeichnen();
+  });
+  return el;
+}
+/** Knöpfe „Alles markieren“ und „Alles aufheben“ */
+export function alleKnoepfe(set, alle, neuZeichnen, { klein = true } = {}) {
+  const art = klein ? 'button.klein' : 'button';
+  return [
+    h(art, { type: 'button', title: 'Alle angezeigten Zeilen markieren (Shift-Klick markiert von–bis)', onclick: () => { for (const k of alle) set.add(k); neuZeichnen(); } }, '☑ Alles markieren'),
+    h(art, { type: 'button', onclick: () => { for (const k of alle) set.delete(k); letzterHaken.delete(set); neuZeichnen(); } }, '☐ Alles aufheben'),
+  ];
+}

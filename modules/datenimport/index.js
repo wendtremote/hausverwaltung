@@ -1,5 +1,5 @@
 // Modul: Datenübernahme aus der alten ODS-Tabelle (Reiter Kostentabelle_20xx).
-import { anhaengen, h, optionen, meldung, leere } from '../../core/ui.js';
+import { anhaengen, h, optionen, meldung, leere, alleKnoepfe } from '../../core/ui.js';
 import { betrag, ausCent, datum } from '../../core/format.js';
 import { zipDatei, blattNamen, leseBlatt, metaDatum } from './ods.js';
 import { wandleUm, uebernimm, analysiereBlatt, standardBereich } from './kostentabelle.js';
@@ -74,7 +74,7 @@ function render(el, ctx) {
         h('h2', 'Datei: ', zustand.name),
         zustand.metaDatum ? h('p.leise', 'Zuletzt gespeichert am ' + datum(zustand.metaDatum)) : null,
         h('div.formular',
-          h('div', h('strong', 'Welche Jahre übernehmen?'),
+          h('div', h('strong', 'Welche Jahre übernehmen?'), ' ', ...alleKnoepfe(zustand.auswahl, zustand.blaetter, zeichne),
             h('div.check-liste', zustand.blaetter.map(b => h('label.check', h('input', {
               type: 'checkbox', checked: zustand.auswahl.has(b),
               onchange: e => { e.target.checked ? zustand.auswahl.add(b) : zustand.auswahl.delete(b); zeichne(); },

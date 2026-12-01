@@ -13,6 +13,7 @@ export class Store {
     this.rueck = [];   // [{label, vorher}]
     this.vor = [];
     this.hoerer = new Set();
+    this.nachbearbeiter = []; // fn(daten) nach jeder Änderung, z. B. Mietzahlungen aufteilen
     this.sync = { basisRevision: null, driveGeaendert: null, ungesichert: 0, letzteSicherung: null, letzteVersion: null };
   }
 
@@ -50,6 +51,7 @@ export class Store {
     let ergebnis;
     try {
       ergebnis = fn(this.daten);
+      for (const f of this.nachbearbeiter) f(this.daten);
     } catch (e) {
       this.daten = JSON.parse(vorher);
       throw e;

@@ -3,6 +3,9 @@ import { inCent } from '../../core/format.js';
 import { indexe, artVon, kontoWirkung } from '../../core/calc.js';
 import { neueBuchung, neueKostenart, neueRegel } from '../../core/model.js';
 import { darlehenVerlauf } from '../darlehen/rechnen.js';
+import { BARGELD, bargeldKostenart, loeseKostenart, bargeldTeilen } from '../../core/bargeld.js';
+
+export const DOPPEL_TEXT = 'Betrag möglicherweise schon aufgenommen oder doppelt';
 
 const norm = s => (s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
 const tage = (a, b) => Math.abs((new Date(a) - new Date(b)) / 864e5);
@@ -54,6 +57,28 @@ const betragFuerArt = (art, cent) => (art === 'einnahme' ? cent : -cent);
  * farbe: gruen (sicher), gelb (Vorschlag), weiss (unbekannt), gebucht (schon vorhanden, ausgeblendet)
  */
 export function schlageVor(daten, kontoId, u, { idx = indexe(daten) } = {}) {
+  const v = vorschlag(daten, kontoId, u, idx);
+  if (v.farbe === 'gebucht') return v;
+  const d = moeglichesDoppel(daten, kontoId, u, idx);
+  if (!d) return v;
+  return { ...v, farbe: v.farbe === 'gruen' ? 'gelb' : v.farbe, warnung: DOPPEL_TEXT, doppel: d };
+}
+
+/**
+ * Gleicher Betrag schon gebucht (3 Tage) oder in einer anderen Zeile der Prüfliste (2 Tage)?
+ * Liefert { art: 'buchung'|'pruefliste', id, datum } oder null. Christian entscheidet dann selbst (übernehmen oder ignorieren).
+ */
+export function moeglichesDoppel(daten, kontoId, u, idx = indexe(daten)) {
+  const cent = inCent(u.betrag);
+  const b = daten.buchungen.find(b => b.status === 'bezahlt' && (b.kontoId === kontoId || !b.kontoId) && (!b.bankSchluessel || b.bankSchluessel !== u.schluessel)
+    && kontoWirkung(b, idx) === cent && tage(b.datum, u.datum) <= 3);
+  if (b) return { art: 'buchung', id: b.id, datum: b.datum };
+  const o = (daten.bankOffen || []).find(x => x.schluessel !== u.schluessel && x.kontoId === kontoId && inCent(x.betrag) === cent && tage(x.datum, u.datum) <= 2 && (x.zeile !== u.zeile || x.datei !== u.datei));
+  if (o && u.schluessel && o.schluessel < u.schluessel) return { art: 'pruefliste', id: o.schluessel, datum: o.datum };
+  return null;
+}
+
+function vorschlag(daten, kontoId, u, idx) {
   const cent = inCent(u.betrag);
   const konten = daten.konten;
   // 1. Umbuchung zwischen eigenen Konten (IBAN des Gegenkontos ist ein eigenes Konto)
@@ -63,15 +88,21 @@ export function schlageVor(daten, kontoId, u, { idx = indexe(daten) } = {}) {
     if (gegen) return { farbe: 'gebucht', grund: `Gegenbuchung der Umbuchung vom ${eigen.name} ist schon vorhanden`, buchungId: gegen.id };
     return { farbe: 'gruen', grund: `Umbuchung ${cent < 0 ? 'an' : 'von'} eigenes Konto ${eigen.name}`, kostenartId: '_umbuchung', gegenKontoId: eigen.id };
   }
-  // 2. Bereits gebucht (z. B. von Hand erfasst oder in der einfachen Ansicht)
-  const schon = daten.buchungen.find(b => b.status === 'bezahlt' && b.kontoId === kontoId && !b.bankSchluessel && kontoWirkung(b, idx) === cent && tage(b.datum, u.datum) <= 3);
-  if (schon) return { farbe: 'gebucht', grund: 'bereits gebucht', buchungId: schon.id };
+  // 2. Schon gebucht (gleicher Betrag, nahes Datum) wird nicht mehr still ausgeblendet, sondern als möglicher Doppel markiert (siehe schlageVor)
   // 3. Regel
   const regeln = [...(daten.regeln || [])].sort((a, b) => (b.kontoId ? 1 : 0) - (a.kontoId ? 1 : 0) || b.enthaelt.length - a.enthaelt.length);
   const regel = regeln.find(r => regelPasst(r, u, kontoId) && idx.kostenart.has(r.kostenartId));
   // 4. Passende geplante Zahlung
   const geplant = daten.buchungen.filter(b => b.status === 'geplant' && (!b.kontoId || b.kontoId === kontoId) && tage(b.datum, u.datum) <= 12);
   const passtPlan = b => betragFuerArt(artVon(b, idx), cent) === inCent(b.betrag);
+  if (regel?.bargeld) {
+    // Aufteilungsregel: Bargeld auf volle Beträge abrunden, Rest ist Einkauf
+    const t = bargeldTeilen(Math.abs(cent), regel.bargeld.runden || 100);
+    const bk = bargeldKostenart(daten);
+    if (!t.passt) return { farbe: 'gelb', grund: `Regel ${regelText(regel, idx)}: Betrag passt nicht zur Aufteilung (Bargeld auf volle ${regel.bargeld.runden || 100} €) – bitte selbst aufteilen oder zuordnen`, regelId: regel.id, frage: true };
+    return { farbe: 'gruen', grund: `Regel: Bargeld ${(t.bar / 100).toFixed(2).replace('.', ',')} + Einkauf ${(t.rest / 100).toFixed(2).replace('.', ',')}`, kostenartId: '_teile', regelId: regel.id,
+      teile: [{ kostenartId: bk?.id || BARGELD, cent: t.bar }, { kostenartId: regel.kostenartId, cent: t.rest }] };
+  }
   if (regel) {
     const plan = geplant.filter(b => b.kostenartId === regel.kostenartId).sort((a, b) => tage(a.datum, u.datum) - tage(b.datum, u.datum))[0];
     return { farbe: 'gruen', grund: `Regel: ${regelText(regel, idx)}`, kostenartId: regel.kostenartId, mieterId: regel.mieterId, personId: regel.personId, regelId: regel.id, planBuchungId: plan?.id || null };
@@ -110,6 +141,11 @@ export function schlageVor(daten, kontoId, u, { idx = indexe(daten) } = {}) {
       const k = daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === gruppe && !x.ausgeblendet) || daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === gruppe);
       if (k) return { farbe: 'gelb', grund: `Mieter ${m.name}${gruppe === 'nebenkosten' ? ', Nebenkosten-Abrechnung' : ''}?`, kostenartId: k.id, mieterId: m.id };
     }
+  }
+  // 5b. Bargeld-Abhebung am Geldautomaten
+  if (cent < 0 && /\b(bargeld|bargeldauszahlung|auszahlung gaa|geldautomat|gaa|atm|bar ?abhebung)\b/.test(text)) {
+    const bk = bargeldKostenart(daten);
+    return { farbe: 'gelb', grund: 'Bargeld-Abhebung?', kostenartId: bk?.id || BARGELD };
   }
   // 6. Frühere Umsätze mit gleichem Namen
   const nameN = norm(u.name);
@@ -176,7 +212,7 @@ export function darlehenAufteilung(daten, dl, u, { geplant = null } = {}) {
 export function regelText(r, idx) {
   const feld = { name: 'Name', zweck: 'Verwendungszweck', iban: 'IBAN', alles: 'Text' }[r.feld] || 'Text';
   const k = idx?.kostenart.get(r.kostenartId);
-  return `${feld} enthält „${r.enthaelt}“${r.richtung ? (r.richtung === 'ein' ? ' (Eingang)' : ' (Ausgang)') : ''} → ${k ? k.name : '?'}`;
+  return `${feld} enthält „${r.enthaelt}“${r.richtung ? (r.richtung === 'ein' ? ' (Eingang)' : ' (Ausgang)') : ''} → ${r.bargeld ? `Bargeld auf volle ${r.bargeld.runden || 100} €, Rest ` : ''}${k ? k.name : '?'}`;
 }
 
 /** Regelvorschlag aus einem Umsatz: markantester Teil des Namens */
@@ -231,10 +267,26 @@ export function uebernehmeZeilen(d, zeilen) {
       const k = umbuchungsKostenart(d, konto?.heimatBereichId || 'privat');
       d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: -cent / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv' }), gegenKontoId: wahl.gegenKontoId || null, bankSchluessel: u.schluessel, bankName: u.name });
       neu++;
+    } else if (wahl.kostenartId === '_teile') {
+      // Aufgeteilte Zahlung: je Teil eine Buchung (Teile als positive Cent in Richtung des Umsatzes)
+      const vz = cent < 0 ? -1 : 1;
+      let n = 0;
+      for (const t of wahl.teile || []) {
+        const kId = loeseKostenart(d, t.kostenartId);
+        const k = d.kostenarten.find(x => x.id === kId);
+        if (!k || !t.cent) continue;
+        const art = (idx.gruppe.get(k.gruppeId) || d.gruppen.find(g => g.id === k.gruppeId))?.art;
+        const c = vz * t.cent;
+        d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: (art === 'einnahme' ? c : -c) / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar: (kommentar + ' (aufgeteilt)').slice(0, 200), quelle: 'csv',
+          mieterId: k.mieterId ?? null, personId: k.personId ?? null }), bankSchluessel: u.schluessel, bankName: u.name, teilNr: ++n });
+        neu++;
+      }
+      if (wahl.regelId) { const r = d.regeln.find(x => x.id === wahl.regelId); if (r) r.treffer = (r.treffer || 0) + 1; }
     } else {
-      const k = d.kostenarten.find(x => x.id === wahl.kostenartId);
+      const kId = loeseKostenart(d, wahl.kostenartId);
+      const k = d.kostenarten.find(x => x.id === kId);
       if (!k) continue;
-      const art = idx.gruppe.get(k.gruppeId)?.art;
+      const art = (idx.gruppe.get(k.gruppeId) || d.gruppen.find(g => g.id === k.gruppeId))?.art;
       const betrag = (art === 'einnahme' ? cent : -cent) / 100;
       const plan = wahl.planBuchungId && d.buchungen.find(b => b.id === wahl.planBuchungId && b.status === 'geplant');
       if (plan) {

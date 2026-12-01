@@ -12,6 +12,13 @@ A4-Druckansichten und der Import der alten ODS-Tabelle.
 Mieterhöhungen ab Stichtag, wiederkehrende und geplante Zahlungen (Vorlagen, „✓ bezahlt“ mit einem Klick),
 Kasse mit Kassenbuch und Kassensturz sowie die einfache Ansicht mit 4-stelliger PIN.
 
+**Neu im Änderungspaket 1:** Aufteilen einer Zahlung auf mehrere Kostenarten (Prüfliste: „✂ Aufteilen“,
+Journal: ✂ je Zeile), Bargeld-Abhebung als eigene Kostenart mit Regel „Bargeld auf volle 100 €, Rest Einkauf“
+(passt ein Betrag nicht, fragt die App nach), Mietzahlungen werden in Kaltmiete und Nebenkosten-Vorauszahlung
+aufgeteilt (ohne hinterlegte NK als Gesamtmiete, später automatisch nachgeteilt), Warnung „Betrag möglicherweise
+schon aufgenommen oder doppelt“ beim Einlesen, Shift-Klick und „Alles markieren / aufheben“, Überzahlung der
+Mieter als Guthaben für die Folgemonate, breitere einfache Ansicht, dunkles Design (☀/🌙 oben rechts).
+
 **Neu in Phase 3:** CSV-Import der Kontoauszüge mit Prüfliste (grün/gelb/weiß), lernenden Regeln,
 Dublettenschutz, Erkennung von Umbuchungen zwischen eigenen Konten und Darlehensraten (Zins + Tilgung)
 sowie Kontostand-Abgleich; interne Verrechnung zwischen den Bereichen; Bankdarlehen mit Restschuld,

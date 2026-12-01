@@ -3,7 +3,7 @@ import { anhaengen, h, optionen, meldung, popover, schliessePopover, bestaetige 
 import { betrag, ausCent, datum, MONATE, MONATE_KURZ, heuteIso, parseBetrag, isoAus } from '../../core/format.js';
 import { neuerMieter, neueKostenart } from '../../core/model.js';
 import { legeBuchungAn, betragFeld, kontoOptionen, loescheBuchungen } from '../../core/widgets.js';
-import { mietampel, mieterkonto, sollImMonat, sollVorschlag, mietHinweise, mietKostenart, imVertrag } from './rechnen.js';
+import { mietampel, mieterkonto, sollImMonat, sollVorschlag, mietHinweise, mietKostenart, imVertrag, teileMietzahlungen } from './rechnen.js';
 
 const STATUS_TEXT = { gruen: 'voll bezahlt', gelb: 'Teilzahlung', rot: 'nichts eingegangen', offen: 'noch nicht fällig', keinVertrag: 'kein Vertrag', keinSoll: 'Soll fehlt' };
 
@@ -58,8 +58,8 @@ export function ampelTabelle(ctx, mieterListe, jahr, heute, interaktiv) {
       h('th', interaktiv ? h('a', { href: `#/mieter?ansicht=verwalten&markiert=${m.id}` }, m.name) : m.name, m.einheit ? h('small.leise', ' ' + m.einheit) : null),
       h('td.zahl', sollAkt === null ? h('span.leise', '–') : betrag(ausCent(sollAkt))),
       am.map(z => {
-        const td = h('td.ampel-zelle.' + z.status, { title: `${MONATE[+z.monat.slice(5) - 1]}: ${STATUS_TEXT[z.status]}${z.soll ? `\nSoll ${betrag(ausCent(z.soll))}` : ''}\nGezahlt ${betrag(ausCent(z.ist))}${z.zahlungen.length ? '\n' + z.zahlungen.map(b => `${datum(b.datum)} ${betrag(b.betrag)} ${b.kontoId === 'kasse' ? '(bar)' : ''}`).join('\n') : ''}`, tabindex: interaktiv ? 0 : null },
-          z.status === 'gelb' ? h('span', '−' + betrag(ausCent(z.rest))) : z.status === 'gruen' && z.ueber ? h('span', '+' + betrag(ausCent(z.ueber))) : z.status === 'gruen' ? '✓' : z.status === 'rot' ? '✗' : z.status === 'keinSoll' && z.ist ? betrag(ausCent(z.ist)) : '');
+        const td = h('td.ampel-zelle.' + z.status, { title: `${MONATE[+z.monat.slice(5) - 1]}: ${STATUS_TEXT[z.status]}${z.soll ? `\nSoll ${betrag(ausCent(z.soll))}` : ''}\nGezahlt ${betrag(ausCent(z.ist))}${z.ausGuthaben ? `\nAus Guthaben ${betrag(ausCent(z.ausGuthaben))}` : ''}${z.guthaben ? `\nGuthaben danach ${betrag(ausCent(z.guthaben))}` : ''}${z.zahlungen.length ? '\n' + z.zahlungen.map(b => `${datum(b.datum)} ${betrag(b.betrag)} ${b.kontoId === 'kasse' ? '(bar)' : ''}`).join('\n') : ''}`, tabindex: interaktiv ? 0 : null },
+          z.status === 'gelb' ? h('span', '−' + betrag(ausCent(z.rest))) : z.status === 'gruen' && z.ueber ? h('span', '+' + betrag(ausCent(z.ueber))) : z.status === 'gruen' && z.ausGuthaben ? h('span', { title: 'aus Guthaben' }, '✓ G') : z.status === 'gruen' ? '✓' : z.status === 'rot' ? '✗' : z.status === 'keinSoll' && z.ist ? betrag(ausCent(z.ist)) : '');
         if (interaktiv) td.addEventListener('click', () => zahlungsEditor(ctx, td, m, z.monat));
         return td;
       }),
@@ -151,8 +151,8 @@ function verwalten(el, ctx, params) {
           h('label.feld', h('span', 'Einheit'), h('input', { type: 'text', value: m.einheit, size: 10, placeholder: 'z. B. EG links', 'data-fokus': m.id + ':einheit', onchange: e => aendere(m.id, { einheit: e.target.value }) })),
           h('label.feld', h('span', 'Mietbeginn'), h('input.datum', { type: 'date', value: m.von || '', onchange: e => aendere(m.id, { von: e.target.value || null }) })),
           h('label.feld', h('span', 'Mietende'), h('input.datum', { type: 'date', value: m.bis || '', onchange: e => aendere(m.id, { bis: e.target.value || null }) })),
-          h('label.feld', h('span', 'Sollmiete'), geldFeld(m.sollmiete, v => aendere(m.id, { sollmiete: v }, 'Sollmiete geändert'), { 'data-fokus': m.id + ':soll' })),
-          h('label.feld', h('span', 'NK-Vorauszahlung'), geldFeld(m.nebenkosten, v => aendere(m.id, { nebenkosten: v }, 'Nebenkosten geändert'), { 'data-fokus': m.id + ':nk' })),
+          h('label.feld', { title: 'Kaltmiete. Ohne NK-Vorauszahlung gilt der Betrag als Gesamtmiete.' }, h('span', 'Sollmiete (kalt)'), geldFeld(m.sollmiete, v => aendere(m.id, { sollmiete: v }, 'Sollmiete geändert'), { 'data-fokus': m.id + ':soll' })),
+          h('label.feld', { title: 'Eingehende Mietzahlungen werden automatisch in Kaltmiete und Nebenkosten aufgeteilt, auch bisherige Zahlungen ohne Aufteilung.' }, h('span', 'NK-Vorauszahlung'), geldFeld(m.nebenkosten, v => aendere(m.id, { nebenkosten: v }, 'Nebenkosten geändert'), { 'data-fokus': m.id + ':nk' })),
           h('label.feld.breit', h('span', 'Notiz'), h('input', { type: 'text', value: m.notiz, 'data-fokus': m.id + ':notiz', onchange: e => aendere(m.id, { notiz: e.target.value }) })),
         ),
         m.sollmiete === null && vorschlag !== null ? h('p.hinweis', `Vorschlag aus den letzten Zahlungen: ${betrag(vorschlag)} € `, h('button.klein', { type: 'button', onclick: () => aendere(m.id, { sollmiete: vorschlag }, 'Sollmiete übernommen') }, 'übernehmen')) : null,
@@ -230,6 +230,8 @@ export default {
   titel: 'Mieter & Mietampel',
   beschreibung: 'Sollmiete, Teil- und Barzahlungen, Mieterkonto.',
   reihenfolge: 25,
+  // Neue Mietzahlungen automatisch in Kaltmiete und Nebenkosten aufteilen (auch rückwirkend, sobald die NK-Vorauszahlung eingetragen wird)
+  init(ctx) { if (!ctx.store.nachbearbeiter.includes(teileMietzahlungen)) ctx.store.nachbearbeiter.push(teileMietzahlungen); },
   seiten: [{ pfad: 'mieter', titel: 'Mieter', symbol: '👥', reihenfolge: 25, render }],
   berichte: [
     { id: 'mieterkonto', format: 'hoch', render: druckKonto, titel: (ctx, o) => 'Mieterkontoauszug – ' + (ctx.store.mieter(o.mieterId)?.name ?? '') },

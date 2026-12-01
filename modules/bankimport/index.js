@@ -1,8 +1,9 @@
 // Modul: Kontoauszüge (CSV-Import) – Datei einlesen, Prüfliste mit Vorschlägen, lernende Regeln, Kontostand-Abgleich.
-import { anhaengen, h, optionen, meldung, dialog, bestaetige, leere } from '../../core/ui.js';
+import { anhaengen, h, optionen, meldung, dialog, bestaetige, leere, auswahlHaken, alleKnoepfe } from '../../core/ui.js';
+import { aufteilDialog, BARGELD } from '../../core/aufteilen.js';
+import { neueRegel } from '../../core/model.js';
 import { betrag, ausCent, datum, heuteIso, parseBetrag, inCent } from '../../core/format.js';
 import { indexe, kontostand } from '../../core/calc.js';
-import { neueRegel } from '../../core/model.js';
 import { kostenartOptionen } from '../../core/widgets.js';
 import { dekodiere, leseKontoauszug, SPALTEN, signatur, umsatzSchluessel } from './csv.js';
 import { schlageVor, uebernehmeZeilen, regelVorschlag, regelText, darlehenAufteilung } from './zuordnung.js';
@@ -193,6 +194,22 @@ function pruefliste(el, ctx, zeilen) {
     store.aendere('Umsätze ignoriert', d => { d.bankErledigt.push(...set); d.bankOffen = d.bankOffen.filter(u => !set.has(u.schluessel)); });
     for (const s of set) zustand.gewaehlt.delete(s);
   };
+  const aufteilen = async z => {
+    const { u, wahl } = z;
+    const gesamt = Math.abs(inCent(u.betrag));
+    const vorher = wahl.kostenartId === '_teile' && wahl.teile?.length ? wahl.teile : wahl.kostenartId ? [{ kostenartId: wahl.kostenartId, cent: gesamt }] : [];
+    const r = await aufteilDialog(store, { gesamt, teile: vorher, titel: `Aufteilen: ${u.name || 'Umsatz'} ${betrag(u.betrag)} €`, regelMoeglich: u.betrag < 0,
+      info: 'Die Summe der Teile muss den Betrag ergeben. Beispiel Supermarkt mit Bargeld: „💶 Bargeld + Einkauf“ teilt auf volle 100 € Bargeld und den Rest als Einkauf.' });
+    if (!r) return;
+    setzeWahl(u.schluessel, { kostenartId: '_teile', teile: r.teile, planBuchungId: null, aufteilung: null }, 'Aufgeteilt');
+    zustand.gewaehlt.add(u.schluessel);
+    if (r.regel) {
+      const einkauf = r.teile.find(t => t.kostenartId !== BARGELD && !idx.kostenart.get(t.kostenartId)?.bargeld && !/bar ?(geld)?-? ?abheb|bargeld/i.test(idx.kostenart.get(t.kostenartId)?.name || ''));
+      const basis = regelVorschlag(u, { kostenartId: einkauf?.kostenartId }, u.kontoId);
+      store.aendere('Aufteilungsregel angelegt', d => { d.regeln.push(neueRegel({ ...basis, id: undefined, bargeld: r.regel })); });
+      meldung(`Regel gespeichert: ${basis.feld === 'name' ? 'Name' : 'Zweck'} enthält „${basis.enthaelt}“ → Bargeld auf volle 100 €, Rest ${idx.kostenart.get(einkauf?.kostenartId)?.name || 'Einkauf'}. Passt ein Betrag nicht, fragt die App nach.`, { art: 'ok', dauer: 9000 });
+    }
+  };
   const regelMerken = async z => {
     const r = regelVorschlag(z.u, z.wahl, z.u.kontoId);
     const feld = h('select', optionen([{ wert: 'name', text: 'Name' }, { wert: 'zweck', text: 'Verwendungszweck' }, { wert: 'iban', text: 'IBAN' }, { wert: 'alles', text: 'Name oder Zweck' }], r.feld));
@@ -212,19 +229,20 @@ function pruefliste(el, ctx, zeilen) {
 
   const kontoFilter = h('select', { onchange: e => { ctx.setzeParameter({ konto: e.target.value }); neuZeichnen(); } },
     optionen(bankKonten(store).map(k => ({ wert: k.id, text: k.name })), filterKonto, { leer: 'alle Konten' }));
-  const massenKa = h('select', [h('option', { value: '' }, '– Zuordnung für Markierte –'), h('option', { value: '_umbuchung' }, 'Umbuchung eigenes Konto'), ...ohneLeer(kostenartOptionen(store))]);
+  const massenKa = h('select', [h('option', { value: '' }, '– Zuordnung für Markierte –'), h('option', { value: '_umbuchung' }, 'Umbuchung eigenes Konto'), h('option', { value: BARGELD }, '💶 Bargeld-Abhebung'), ...ohneLeer(kostenartOptionen(store))]);
   massenKa.addEventListener('change', () => {
     if (!massenKa.value) return;
     const k = idx.kostenart.get(massenKa.value);
     setzeWahl(gewaehlt.map(z => z.u.schluessel), { kostenartId: massenKa.value, planBuchungId: null, mieterId: k?.mieterId || null, personId: k?.personId || null }, 'Zuordnung für mehrere gesetzt');
   });
-  const alleGruenen = () => { for (const z of liste) if (z.wahl.farbe === 'gruen' || z.wahl.farbe === 'gewaehlt') zustand.gewaehlt.add(z.u.schluessel); neuZeichnen(); };
+  const alleGruenen = () => { for (const z of liste) if ((z.wahl.farbe === 'gruen' || z.wahl.farbe === 'gewaehlt') && !z.wahl.warnung) zustand.gewaehlt.add(z.u.schluessel); neuZeichnen(); };
 
-  const zeile = z => {
+  const alleSchluessel = liste.map(z => z.u.schluessel);
+  const zeile = (z, i) => {
     const { u, wahl } = z;
     const k = idx.kostenart.get(wahl.kostenartId);
     const art = k ? idx.gruppe.get(k.gruppeId)?.art : null;
-    const cb = h('input', { type: 'checkbox', checked: zustand.gewaehlt.has(u.schluessel), onchange: e => { e.target.checked ? zustand.gewaehlt.add(u.schluessel) : zustand.gewaehlt.delete(u.schluessel); neuZeichnen(); } });
+    const cb = auswahlHaken(zustand.gewaehlt, alleSchluessel, i, neuZeichnen, { title: 'Markieren (Shift-Klick: von–bis)' });
     const istSonder = (wahl.kostenartId || '').startsWith('_');
     const ka = h('select.kostenart', { onchange: e => {
       const wert = e.target.value;
@@ -234,6 +252,8 @@ function pruefliste(el, ctx, zeilen) {
       setzeWahl(u.schluessel, wert ? { kostenartId: wert, planBuchungId: null, aufteilung, mieterId: nk?.mieterId || null, personId: nk?.personId || null, gegenKontoId: wert === '_umbuchung' ? wahl.gegenKontoId : null } : null);
       if (wert) { zustand.gewaehlt.add(u.schluessel); if (!wert.startsWith('_')) zustand.regelFrage.add(u.schluessel); }
     } }, [h('option', { value: '' }, '– zuordnen –'), h('option', { value: '_umbuchung', selected: wahl.kostenartId === '_umbuchung' }, '⇄ Umbuchung eigenes Konto'),
+      u.betrag < 0 ? h('option', { value: BARGELD, selected: wahl.kostenartId === BARGELD }, '💶 Bargeld-Abhebung') : null,
+      wahl.kostenartId === '_teile' ? h('option', { value: '_teile', selected: true }, `✂ aufgeteilt (${wahl.teile?.length || 0} Teile)`) : null,
       store.daten.darlehen.length && u.betrag < 0 ? h('optgroup', { label: 'Darlehensrate (Zins + Tilgung)' }, store.daten.darlehen.filter(dl => !dl.erledigt).map(dl => h('option', { value: '_darlehen:' + dl.id, selected: wahl.kostenartId === '_darlehen:' + dl.id }, dl.name))) : null,
       ...ohneLeer(kostenartOptionen(store, { wert: istSonder ? null : wahl.kostenartId }))]);
     if (!wahl.kostenartId) ka.value = '';
@@ -251,10 +271,12 @@ function pruefliste(el, ctx, zeilen) {
       } }));
       extra.push(h('div.aufteilung', teilFeld('zins', 'Zins'), ' ', teilFeld('tilgung', 'Tilgung')));
     }
+    if (wahl.kostenartId === '_teile') extra.push(h('ul.teile-liste.klein', (wahl.teile || []).map(t => h('li', `${t.kostenartId === BARGELD ? 'Bargeld-Abhebung' : idx.kostenart.get(t.kostenartId)?.name || '?'}: ${betrag(ausCent(t.cent))} €`))));
+    if (wahl.warnung) extra.push(h('div.doppel-warnung', '⚠ ', wahl.warnung, wahl.doppel ? ` (${wahl.doppel.art === 'buchung' ? 'Buchung' : 'Zeile in der Prüfliste'} vom ${datum(wahl.doppel.datum)})` : '', '. Übernehmen oder ignorieren?'));
     if (art === 'einnahme' && u.betrag < 0) extra.push(h('div.klein.gelb', 'Ausgang auf eine Einnahme-Kostenart: wird als Minderung (z. B. Rückerstattung) gebucht.'));
     if (art === 'ausgabe' && u.betrag > 0) extra.push(h('div.klein.gelb', 'Eingang auf eine Kosten-Kostenart: wird als Erstattung gebucht.'));
     const plan = wahl.planBuchungId && store.daten.buchungen.find(b => b.id === wahl.planBuchungId);
-    return h('tr.bank-zeile.' + wahl.farbe + (zustand.gewaehlt.has(u.schluessel) ? '.gewaehlt' : ''),
+    return h('tr.bank-zeile.' + wahl.farbe + (zustand.gewaehlt.has(u.schluessel) ? '.gewaehlt' : '') + (wahl.warnung ? '.doppel' : ''),
       h('td.sel', cb),
       h('td', h('span.punkt.' + (wahl.farbe === 'gewaehlt' ? 'blau' : wahl.farbe), { title: FARBE_TEXT[wahl.farbe] })),
       h('td', datum(u.datum), h('div.klein.leise', kontoName(store, u.kontoId))),
@@ -263,6 +285,7 @@ function pruefliste(el, ctx, zeilen) {
       h('td.zuordnung', ka, extra, h('div.klein.leise', wahl.manuell && !wahl.grund ? '' : wahl.grund || '', plan ? ` · plan ${betrag(plan.betrag)} €` : '')),
       h('td.aktionen-zelle',
         wahl.kostenartId ? h('button.klein.primaer', { type: 'button', title: 'Nur diese Zeile mit der gewählten Zuordnung buchen', onclick: () => uebernehmen([z]) }, '✓ Übernehmen') : null,
+        h('button.klein', { type: 'button', title: 'Auf mehrere Kostenarten aufteilen (z. B. Einkauf und Bargeld)', onclick: () => aufteilen(z) }, '✂ Aufteilen'),
         // Regel anbieten, sobald eine normale Kostenart gewählt ist und die Zeile nicht schon über eine Regel grün ist
         wahl.kostenartId && !wahl.kostenartId.startsWith('_') && !wahl.regelId && (wahl.farbe !== 'gruen' || zustand.regelFrage.has(u.schluessel))
           ? h('button.klein', { type: 'button', title: 'Künftige Umsätze dieser Art automatisch so zuordnen (dann grün)', onclick: () => regelMerken(z) }, '📌 Regel merken') : null,
@@ -276,7 +299,7 @@ function pruefliste(el, ctx, zeilen) {
     h('div.ka-kopf', h('h2', 'Prüfliste'), h('div.legende', h('span', h('span.punkt.gruen'), `sicher (${anzahl.gruen})`), h('span', h('span.punkt.gelb'), `Vorschlag (${anzahl.gelb})`), h('span', h('span.punkt.weiss'), `unbekannt (${anzahl.weiss})`), anzahl.gewaehlt ? h('span', h('span.punkt.blau'), `von Hand (${anzahl.gewaehlt})`) : null)),
     h('div.filterleiste', h('label.feld', h('span', 'Konto'), kontoFilter),
       h('button', { type: 'button', onclick: alleGruenen }, 'Alle grünen auswählen'),
-      h('button', { type: 'button', onclick: () => { zustand.gewaehlt.clear(); neuZeichnen(); } }, 'Auswahl aufheben'),
+      ...alleKnoepfe(zustand.gewaehlt, alleSchluessel, neuZeichnen, { klein: false }),
       gebuchte.length ? h('label.check', h('input', { type: 'checkbox', checked: zustand.zeigeGebuchte, onchange: e => { zustand.zeigeGebuchte = e.target.checked; neuZeichnen(); } }), ` ${gebuchte.length} schon gebuchte anzeigen`) : null),
     gewaehlt.length ? h('div.massenleiste', h('strong', `${gewaehlt.length} markiert`), h('span', `Summe ${betrag(ausCent(summe))} €`), massenKa,
       h('button.gefahr.klein', { type: 'button', onclick: () => ignoriere(gewaehlt.map(z => z.u.schluessel)) }, 'Markierte ignorieren'),

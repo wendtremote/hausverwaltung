@@ -91,11 +91,19 @@ class App {
     this.knopfVor = h('button.symbol', { type: 'button', title: 'Wiederholen (Strg+Y)', onclick: () => this.wiederholen() }, '↷');
     this.knopfSichern = h('button.primaer.klein', { type: 'button', onclick: () => this.jetztSichern() }, 'Jetzt sichern');
     this.knopfModus = h('button.klein.modus', { type: 'button', onclick: () => this.wechsleModus() });
+    const thema = () => document.documentElement.dataset.thema || 'dunkel';
+    const themaText = () => (thema() === 'dunkel' ? '☀' : '🌙');
+    this.knopfThema = h('button.klein.modus.thema', { type: 'button', title: 'Hell / Dunkel umschalten', onclick: () => {
+      const neu = thema() === 'dunkel' ? 'hell' : 'dunkel';
+      document.documentElement.dataset.thema = neu;
+      try { localStorage.setItem('hv.thema', neu); } catch { /* egal */ }
+      this.knopfThema.textContent = themaText();
+    } }, themaText());
     root.append(
       h('header.kopf',
         h('a.marke', { href: '#/' }, h('span.logo', '🏠'), h('span', 'Hausverwaltung')),
         this.nav,
-        h('div.kopf-rechts', this.knopfRueck, this.knopfVor, this.status, this.knopfSichern, this.knopfModus),
+        h('div.kopf-rechts', this.knopfRueck, this.knopfVor, this.status, this.knopfSichern, this.knopfThema, this.knopfModus),
       ),
       this.main = h('main#seite'),
     );
