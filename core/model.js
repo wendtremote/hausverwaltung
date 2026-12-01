@@ -3,7 +3,7 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 5;
-export const APP_VERSION = '4.5.0 (Schnellerfassung)';
+export const APP_VERSION = '4.5.1 (Schnellerfassung)';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
 export const ARTEN = {

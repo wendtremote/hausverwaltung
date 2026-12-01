@@ -232,6 +232,8 @@ class App {
     if (!seite || !this.modulAktiv(seite.modulId)) seite = this.seiten.get('');
     const scroll = scrollBehalten ? [scrollX, scrollY] : null;
     const fokusId = scrollBehalten ? document.activeElement?.dataset?.fokus : null;
+    // Auch die Position in scrollbaren Tabellen (z. B. Monatsmatrix) behalten
+    const innen = scrollBehalten ? [...this.main.querySelectorAll('.tabelle-scroll')].map(e => [e.scrollTop, e.scrollLeft]) : [];
     this.aktuell = seite;
     this.aktuellerPfad = seite?.pfad;
     this.markiereMenue();
@@ -245,6 +247,7 @@ class App {
       this.main.append(h('div.fehlerbox', 'Fehler beim Anzeigen: ' + e.message));
     }
     if (scroll) scrollTo(...scroll); else scrollTo(0, 0);
+    if (innen.length) this.main.querySelectorAll('.tabelle-scroll').forEach((e, i) => { if (innen[i]) [e.scrollTop, e.scrollLeft] = innen[i]; });
     if (fokusId) this.main.querySelector(`[data-fokus="${fokusId}"]`)?.focus();
   }
 
