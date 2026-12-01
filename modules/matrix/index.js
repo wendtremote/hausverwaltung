@@ -2,6 +2,7 @@
 import { anhaengen, h, optionen, kontextmenue, popover, schliessePopover, dialog, meldung } from '../../core/ui.js';
 import { betrag, ausCent, MONATE, MONATE_KURZ, heuteIso, isoAus } from '../../core/format.js';
 import { matrix, buchungenMitBeleg } from '../../core/calc.js';
+import { verschiebeBuchungen } from '../../core/verschieben.js';
 import { aendereBuchung, loescheBuchungen, legeBuchungAn, betragFeld, datumFeld, statusKnopf, kontoOptionen } from '../../core/widgets.js';
 
 let laufend = (() => { try { return localStorage.getItem('hv.matrix.laufend') === '1'; } catch { return false; } })();
@@ -118,7 +119,7 @@ function zelle(ctx, c, { k, jahr, monat, heute, interaktiv }) {
     if (c.ueberfaellig) cls += '.ueberfaellig';
   }
   const anzeige = c.anzahl ? betrag(ausCent(c.cent)) : '';
-  const titel = c.buchungen.map(b => `${betrag(b.betrag)} ${b.status}${b.kommentar ? ' – ' + b.kommentar : ''}`).join('\n');
+  const titel = c.buchungen.map(b => `${betrag(b.betrag)} ${b.status}${b.kommentar ? ' – ' + b.kommentar : ''}${b.bankText ? '\n   Bank: ' + b.bankText : ''}`).join('\n');
   const td = h(cls, { title: titel || null, tabindex: interaktiv ? 0 : null },
     c.anzahl > 1 ? h('span.anzahl', { title: `${c.anzahl} Buchungen` }, c.anzahl) : null,
     anzeige,
@@ -130,7 +131,57 @@ function zelle(ctx, c, { k, jahr, monat, heute, interaktiv }) {
   td.addEventListener('click', oeffne);
   td.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); oeffne(); } });
   td.addEventListener('contextmenu', ev => zellMenue(ctx, ev, c, { k, jahr, monat }));
+  ziehenUndAblegen(ctx, td, c, { k, jahr, monat });
   return td;
+}
+
+// Drag & Drop: Buchung aus einem Feld in ein anderes ziehen (übernimmt Kostenart, Bereich, Monat; Betrag und Kommentar bleiben)
+const ZIEH_TYP = 'application/x-hv-buchungen';
+function ziehenUndAblegen(ctx, td, c, { k, jahr, monat }) {
+  if (c.anzahl) {
+    td.draggable = true;
+    td.title = (td.title ? td.title + '\n' : '') + '↔ Ziehen, um in ein anderes Feld zu verschieben';
+    td.addEventListener('dragstart', e => {
+      schliessePopover();
+      e.dataTransfer.setData(ZIEH_TYP, JSON.stringify(c.buchungen.map(b => b.id)));
+      e.dataTransfer.effectAllowed = 'move';
+      td.classList.add('gezogen');
+    });
+    td.addEventListener('dragend', () => { td.classList.remove('gezogen'); document.querySelectorAll('td.zelle.ablage').forEach(x => x.classList.remove('ablage')); });
+  }
+  td.addEventListener('dragover', e => { if (e.dataTransfer.types.includes(ZIEH_TYP)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; td.classList.add('ablage'); } });
+  td.addEventListener('dragleave', () => td.classList.remove('ablage'));
+  td.addEventListener('drop', async e => {
+    td.classList.remove('ablage');
+    let ids;
+    try { ids = JSON.parse(e.dataTransfer.getData(ZIEH_TYP) || '[]'); } catch { return; }
+    if (!ids.length) return;
+    e.preventDefault();
+    await verschiebeNach(ctx, ids, { k, jahr, monat });
+  });
+}
+
+async function verschiebeNach(ctx, ids, { k, jahr, monat }) {
+  const { store } = ctx;
+  let bs = ids.map(id => store.daten.buchungen.find(b => b.id === id)).filter(Boolean);
+  if (bs.every(b => b.kostenartId === k.id && b.datum.slice(0, 7) === `${jahr}-${String(monat).padStart(2, '0')}`)) return;
+  if (bs.length > 1) {
+    const haken = bs.map(() => h('input', { type: 'checkbox', checked: true }));
+    const gewaehlt = await dialog({
+      titel: 'Welche Buchungen verschieben?',
+      inhalt: h('div.formular', h('p.hilfe', `Ziel: ${k.name} · ${MONATE[monat - 1]} ${jahr}`),
+        bs.map((b, i) => h('label.check', haken[i], ` ${ctx.format.datum(b.datum)} · ${betrag(b.betrag)} €${b.kommentar ? ' – ' + b.kommentar : ''}`))),
+      knoepfe: [{ text: 'Abbrechen', wert: null }, { text: 'Verschieben', art: 'primaer', wert: () => bs.filter((_, i) => haken[i].checked) }],
+    });
+    if (!gewaehlt?.length) return;
+    bs = gewaehlt;
+  }
+  const von = store.kostenart(bs[0].kostenartId);
+  const vonMonat = Number(bs[0].datum.slice(5, 7));
+  const beschreibung = bs.length === 1 ? `${betrag(bs[0].betrag)} €` : `${bs.length} Buchungen`;
+  const label = `Buchung verschoben (${beschreibung}): ${von?.name || '?'} ${MONATE_KURZ[vonMonat - 1]} ${bs[0].datum.slice(0, 4)} → ${k.name} ${MONATE_KURZ[monat - 1]} ${jahr}`;
+  const n = store.aendere(label, d => verschiebeBuchungen(d, bs.map(b => b.id), { kostenartId: k.id, jahr, monat }));
+  if (n) meldung(`${n === 1 ? 'Buchung' : n + ' Buchungen'} verschoben nach ${k.name}, ${MONATE[monat - 1]} ${jahr}. Rückgängig mit Strg+Z.`, { art: 'ok', dauer: 4000 });
 }
 
 function buchungenDerZelle(store, k, jahr, monat) {

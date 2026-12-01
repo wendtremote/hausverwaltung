@@ -655,3 +655,13 @@ table.journal tr.handlung > td { background: var(--cfff3cd); }
 table.journal tr.handlung > td:first-child { box-shadow: inset 4px 0 0 var(--ce3a008); }
 td.handlung-zelle input { width: 1.15rem; height: 1.15rem; vertical-align: middle; }
 table.matrix td.zelle.ziel { outline: 3px solid var(--ce3a008); outline-offset: -3px; }
+details.schnell > summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; }
+details.schnell[open] > summary { margin-bottom: .6rem; }
+.schnell-felder { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }
+.schnell-felder input.schnell-ka { width: 20rem; }
+.schnell-felder input.kommentar { width: 16rem; }
+.schnell-letzte { margin-top: .4rem; }
+/* Drag & Drop in der Monatsmatrix */
+table.matrix td.zelle[draggable="true"] { cursor: grab; }
+table.matrix td.zelle.gezogen { opacity: .45; }
+table.matrix td.zelle.ablage { outline: 2px dashed var(--c5b9bd5); outline-offset: -2px; background: var(--blau-hell); }

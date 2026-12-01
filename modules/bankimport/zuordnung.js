@@ -247,7 +247,8 @@ export function uebernehmeZeilen(d, zeilen) {
     if (!wahl?.kostenartId) continue;
     const konto = d.konten.find(k => k.id === u.kontoId);
     const cent = inCent(u.betrag);
-    const kommentar = [u.name, u.zweck].filter(Boolean).join(' · ').slice(0, 200);
+    const bankText = [u.name, u.zweck].filter(Boolean).join(' · ').slice(0, 300);
+    const kommentar = ''; // Bank-Text steht in bankText (Tooltip), Kommentar bleibt für eigene Notizen frei
     if (wahl.kostenartId.startsWith('_darlehen:')) {
       const dl = (d.darlehen || []).find(x => x.id === wahl.kostenartId.slice(10));
       if (!dl) continue;
@@ -255,17 +256,17 @@ export function uebernehmeZeilen(d, zeilen) {
       for (const [teil, kId, planId] of [['zins', dl.zinsKostenartIds[0], a.zinsPlanId], ['tilgung', dl.tilgungKostenartIds[0], a.tilgungPlanId]]) {
         const cents = a[teil];
         const plan = planId && d.buchungen.find(b => b.id === planId && b.status === 'geplant');
-        if (plan) { Object.assign(plan, { status: 'bezahlt', betrag: cents / 100, datum: u.datum, kontoId: u.kontoId, bankSchluessel: u.schluessel, bankName: u.name, geaendertAm: new Date().toISOString() }); bestaetigt++; }
+        if (plan) { Object.assign(plan, { status: 'bezahlt', betrag: cents / 100, datum: u.datum, kontoId: u.kontoId, bankSchluessel: u.schluessel, bankName: u.name, bankText, geaendertAm: new Date().toISOString() }); bestaetigt++; }
         else {
           const k = d.kostenarten.find(x => x.id === kId);
           if (!k) continue;
-          d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: cents / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv' }), bankSchluessel: u.schluessel, bankName: u.name });
+          d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: cents / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv' }), bankSchluessel: u.schluessel, bankName: u.name, bankText });
           neu++;
         }
       }
     } else if (wahl.kostenartId === '_umbuchung') {
       const k = umbuchungsKostenart(d, konto?.heimatBereichId || 'privat');
-      d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: -cent / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv' }), gegenKontoId: wahl.gegenKontoId || null, bankSchluessel: u.schluessel, bankName: u.name });
+      d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: -cent / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv' }), gegenKontoId: wahl.gegenKontoId || null, bankSchluessel: u.schluessel, bankName: u.name, bankText });
       neu++;
     } else if (wahl.kostenartId === '_teile') {
       // Aufgeteilte Zahlung: je Teil eine Buchung (Teile als positive Cent in Richtung des Umsatzes)
@@ -277,8 +278,8 @@ export function uebernehmeZeilen(d, zeilen) {
         if (!k || !t.cent) continue;
         const art = (idx.gruppe.get(k.gruppeId) || d.gruppen.find(g => g.id === k.gruppeId))?.art;
         const c = vz * t.cent;
-        d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: (art === 'einnahme' ? c : -c) / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar: (kommentar + ' (aufgeteilt)').slice(0, 200), quelle: 'csv',
-          mieterId: k.mieterId ?? null, personId: k.personId ?? null }), bankSchluessel: u.schluessel, bankName: u.name, teilNr: ++n });
+        d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: (art === 'einnahme' ? c : -c) / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar: '', quelle: 'csv',
+          mieterId: k.mieterId ?? null, personId: k.personId ?? null }), bankSchluessel: u.schluessel, bankName: u.name, bankText: bankText + ' (aufgeteilt)', teilNr: ++n });
         neu++;
       }
       if (wahl.regelId) { const r = d.regeln.find(x => x.id === wahl.regelId); if (r) r.treffer = (r.treffer || 0) + 1; }
@@ -290,14 +291,14 @@ export function uebernehmeZeilen(d, zeilen) {
       const betrag = (art === 'einnahme' ? cent : -cent) / 100;
       const plan = wahl.planBuchungId && d.buchungen.find(b => b.id === wahl.planBuchungId && b.status === 'geplant');
       if (plan) {
-        Object.assign(plan, { status: 'bezahlt', betrag, datum: u.datum, kontoId: u.kontoId, bankSchluessel: u.schluessel, bankName: u.name, geaendertAm: new Date().toISOString() });
-        if (!plan.kommentar) plan.kommentar = kommentar;
+        Object.assign(plan, { status: 'bezahlt', betrag, datum: u.datum, kontoId: u.kontoId, bankSchluessel: u.schluessel, bankName: u.name, bankText, geaendertAm: new Date().toISOString() });
+        plan.bankText = bankText;
         if (wahl.mieterId) plan.mieterId = wahl.mieterId;
         if (wahl.personId) plan.personId = wahl.personId;
         bestaetigt++;
       } else {
         d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv',
-          mieterId: wahl.mieterId ?? k.mieterId ?? null, personId: wahl.personId ?? k.personId ?? null }), bankSchluessel: u.schluessel, bankName: u.name });
+          mieterId: wahl.mieterId ?? k.mieterId ?? null, personId: wahl.personId ?? k.personId ?? null }), bankSchluessel: u.schluessel, bankName: u.name, bankText });
         neu++;
       }
       if (wahl.regelId) { const r = d.regeln.find(x => x.id === wahl.regelId); if (r) r.treffer = (r.treffer || 0) + 1; }

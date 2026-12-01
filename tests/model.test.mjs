@@ -68,7 +68,7 @@ test('Migration 1 → 4: Mietverträge, Vorlagen, einfache Ansicht, Phase-3-List
   const alt = { schema: 'hausverwaltung', version: 1, mieter: [{ id: 'm1', name: 'A', bereichId: 'haus1', einheit: '', notiz: '' }],
     konten: [{ id: 'kasse', name: 'Bar', typ: 'bar', heimatBereichId: 'privat', aufgeloest: false }], einstellungen: { autoSicherungMinuten: 2 } };
   const d = migriere(alt);
-  assert.equal(d.version, 4);
+  assert.equal(d.version, DATEN_VERSION);
   assert.deepEqual(d.belege, []);
   assert.deepEqual(d.regeln, []);
   assert.deepEqual(d.konten[0].abgleiche, []);

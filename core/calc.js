@@ -265,7 +265,7 @@ export function filtereBuchungen(daten, f = {}) {
     if (f.handlungsbedarf && !(b.handlungsbedarf && !b.handlungsbedarf.erledigt)) return false;
     if (text) {
       const k = idx.kostenart.get(b.kostenartId);
-      const heu = `${k?.name ?? ''} ${b.kommentar ?? ''} ${b.betrag} ${String(b.betrag).replace('.', ',')}`.toLowerCase();
+      const heu = `${k?.name ?? ''} ${b.kommentar ?? ''} ${b.bankText ?? ''} ${b.betrag} ${String(b.betrag).replace('.', ',')}`.toLowerCase();
       if (!heu.includes(text)) return false;
     }
     return true;

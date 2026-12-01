@@ -1,6 +1,7 @@
 // Modul: Buchungsjournal – alle Buchungen filtern, direkt bearbeiten, Mehrfachauswahl, Druck, CSV.
 import { anhaengen, h, optionen, meldung, dialog, herunterladen, kontextmenue, alleKnoepfe } from '../../core/ui.js';
 import { aufteilDialog, loeseKostenart } from '../../core/aufteilen.js';
+import { schnellerfassung } from './schnell.js';
 import { neueBuchung as nb } from '../../core/model.js';
 import { betrag, datum, ausCent, MONATE, heuteIso } from '../../core/format.js';
 import { filtereBuchungen, indexe, artVon, buchungenMitBeleg } from '../../core/calc.js';
@@ -120,7 +121,7 @@ function render(el, ctx, params) {
       ctx.app.zeigeSeite({ scrollBehalten: true });
     });
     const hb = b.handlungsbedarf && !b.handlungsbedarf.erledigt;
-    const tr = h('tr' + (hb ? '.handlung' : '') + (auswahl.has(b.id) ? '.gewaehlt' : '') + (b.status === 'geplant' ? '.geplant' : '') + (b.status === 'geplant' && b.datum < heute ? '.ueberfaellig' : ''),
+    const tr = h('tr' + (hb ? '.handlung' : '') + (b.bankText ? '.mit-bank' : '') + (auswahl.has(b.id) ? '.gewaehlt' : '') + (b.status === 'geplant' ? '.geplant' : '') + (b.status === 'geplant' && b.datum < heute ? '.ueberfaellig' : ''),
       h('td.sel', sel),
       h('td', datumFeld(b.datum, v => aendereBuchung(store, b.id, { datum: v }, 'Datum geändert'), { 'data-fokus': b.id + ':datum' })),
       h('td.bereich', store.bereich(b.bereichId)?.name ?? '?'),
@@ -148,6 +149,7 @@ function render(el, ctx, params) {
       { text: 'Löschen', fn: () => loescheBuchungen(store, [b.id]) },
     ]));
     if (k?.ausgeblendet) tr.classList.add('ausgeblendet');
+    if (b.bankText) tr.title = 'Bank-Text: ' + b.bankText; // Tooltip erscheint mit kurzer Verzögerung
     return tr;
   });
 
@@ -169,7 +171,7 @@ function render(el, ctx, params) {
       h('div.aktionen',
         h('button', { type: 'button', onclick: () => ctx.drucke('journal', { filter: f, params: p }) }, '🖨 Drucken'),
         h('button', { type: 'button', onclick: () => csvExport(store, liste) }, '⇩ CSV'))),
-    filter, neuZeile, massenleiste,
+    schnellerfassung(ctx), filter, neuZeile, massenleiste,
     liste.length ? h('div.zeile.auswahlzeile', ...alleKnoepfe(auswahl, liste.map(b => b.id), () => ctx.app.zeigeSeite({ scrollBehalten: true })), h('span.klein.leise', 'Shift-Klick auf ein Häkchen markiert alle Zeilen dazwischen.')) : null,
     h('div.tabelle-scroll', h('table.journal', h('thead', kopf), h('tbody', zeilen))),
     liste.length > anzeigeLimit ? h('button.mehr', { type: 'button', onclick: () => { anzeigeLimit += 500; ctx.app.zeigeSeite({ scrollBehalten: true }); } }, `Weitere ${Math.min(500, liste.length - anzeigeLimit)} anzeigen (${liste.length - anzeigeLimit} verborgen)`) : null,
@@ -223,10 +225,10 @@ async function handlungsbedarfDialog(store, b) {
 
 function csvExport(store, liste) {
   const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const kopf = ['Datum', 'Bereich', 'Gruppe', 'Kostenart', 'Betrag', 'Konto', 'Status', 'Kommentar'];
+  const kopf = ['Datum', 'Bereich', 'Gruppe', 'Kostenart', 'Betrag', 'Konto', 'Status', 'Kommentar', 'Bank-Text'];
   const zeilen = liste.map(b => {
     const k = store.kostenart(b.kostenartId);
-    return [datum(b.datum), store.bereich(b.bereichId)?.name, store.gruppe(k?.gruppeId)?.name, k?.name, betrag(b.betrag), store.konto(b.kontoId)?.name ?? '', b.status, b.kommentar].map(q).join(';');
+    return [datum(b.datum), store.bereich(b.bereichId)?.name, store.gruppe(k?.gruppeId)?.name, k?.name, betrag(b.betrag), store.konto(b.kontoId)?.name ?? '', b.status, b.kommentar, b.bankText || ''].map(q).join(';');
   });
   herunterladen(`buchungen_${heuteIso()}.csv`, '﻿' + [kopf.map(q).join(';'), ...zeilen].join('\r\n'), 'text/csv;charset=utf-8');
 }

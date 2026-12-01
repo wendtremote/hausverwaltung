@@ -2,8 +2,8 @@
 // Jede Änderung am Format erhöht DATEN_VERSION und bekommt eine Migration in MIGRATIONEN.
 
 export const SCHEMA = 'hausverwaltung';
-export const DATEN_VERSION = 4;
-export const APP_VERSION = '4.4.0 (Handlungsbedarf)';
+export const DATEN_VERSION = 5;
+export const APP_VERSION = '4.5.0 (Schnellerfassung)';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
 export const ARTEN = {
@@ -246,6 +246,17 @@ export const MIGRATIONEN = {
     d.einstellungen.belegErkennung = d.einstellungen.belegErkennung || 'browser';
     d.einstellungen.belegCheckliste = d.einstellungen.belegCheckliste || standardCheckliste();
     d.version = 4;
+    return d;
+  },
+  // 4 → 5: Bank-Text aus dem Kontoauszug steht im eigenen Feld bankText statt im Kommentar
+  4: d => {
+    for (const b of d.buchungen || []) {
+      if (b.bankText === undefined && b.quelle === 'csv' && b.kommentar && (!b.bankName || b.kommentar.startsWith(b.bankName))) {
+        b.bankText = b.kommentar.replace(/ \(aufgeteilt\)$/, '');
+        b.kommentar = '';
+      }
+    }
+    d.version = 5;
     return d;
   },
 };

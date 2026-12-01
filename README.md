@@ -95,8 +95,12 @@ Hausverwaltung/
 - **Rückgängig/Wiederholen:** Pfeile oben (Strg+Z / Strg+Y), auch für Löschen und Import.
 - **Monatsmatrix:** Klick auf eine Zelle öffnet die Buchungen des Monats (ändern, löschen, neu – Enter
   speichert, „100+20“ ist erlaubt). Rechtsklick: bezahlt/geplant, Kommentar, in Folgemonate kopieren,
-  Zelle leeren. Geplante Beträge sind grau und kursiv, überfällige rot, 💬 = Kommentar.
+  Zelle leeren. Geplante Beträge sind grau und kursiv, überfällige rot, 💬 = eigener Kommentar.
+  Eine Zelle mit Buchungen lässt sich in ein anderes Feld ziehen (Drag & Drop): Die Buchung übernimmt
+  Kostenart, Bereich und Monat des Ziels, Betrag und Kommentar bleiben; steht im Änderungsverlauf.
 - **Journal:** Alles direkt in der Zeile ändern. Häkchen (mit Shift für Bereiche) für Massenänderungen.
+  „⚡ Schnellerfassung“ oben aufklappen, um viele Buchungen hintereinander zu erfassen (Enter springt weiter).
+  Der Text aus dem Kontoauszug steht im eigenen Feld „Bank-Text“ und erscheint beim Drüberfahren.
 - **Mieter:** Die Mietampel zeigt je Monat grün (voll), gelb (Teilzahlung, Rest), rot (nichts eingegangen).
   Klick auf einen Monat zeigt die Zahlungen und erfasst neue, auch bar oder in Teilen. Der Saldo rechts
   ist das Mieterkonto (negativ = Rückstand), Klick darauf druckt den Kontoauszug. Unter „Mieter & Verträge“
