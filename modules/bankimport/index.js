@@ -178,9 +178,9 @@ function pruefliste(el, ctx, zeilen) {
     for (const s of [].concat(schluessel)) { const u = d.bankOffen.find(x => x.schluessel === s); if (u) u.wahl = wahl ? { ...(u.wahl || {}), ...wahl } : null; }
   }, { verlauf: false });
 
-  const uebernehmen = () => {
-    const auswahl = gewaehlt.filter(z => z.wahl.kostenartId);
-    const ohne = gewaehlt.length - auswahl.length;
+  const uebernehmen = (zeilen = gewaehlt) => {
+    const auswahl = zeilen.filter(z => z.wahl.kostenartId);
+    const ohne = zeilen.length - auswahl.length;
     if (!auswahl.length) return meldung('Bitte Zeilen mit Zuordnung auswählen.', { art: 'fehler' });
     let r;
     store.aendere(`${auswahl.length} Umsätze übernommen`, d => { r = uebernehmeZeilen(d, auswahl.map(z => ({ offen: z.u, wahl: z.wahl }))); });
@@ -262,8 +262,11 @@ function pruefliste(el, ctx, zeilen) {
       h('td.zahl' + (u.betrag < 0 ? '.neg' : '.pos'), betrag(u.betrag)),
       h('td.zuordnung', ka, extra, h('div.klein.leise', wahl.manuell && !wahl.grund ? '' : wahl.grund || '', plan ? ` · plan ${betrag(plan.betrag)} €` : '')),
       h('td.aktionen-zelle',
-        zustand.regelFrage.has(u.schluessel) && wahl.kostenartId ? h('button.klein', { type: 'button', onclick: () => regelMerken(z) }, 'Regel merken?') : null,
-        h('button.symbol', { type: 'button', title: 'Ohne Buchung als erledigt markieren (z. B. schon anders erfasst)', onclick: () => ignoriere([u.schluessel]) }, '✕')));
+        wahl.kostenartId ? h('button.klein.primaer', { type: 'button', title: 'Nur diese Zeile mit der gewählten Zuordnung buchen', onclick: () => uebernehmen([z]) }, '✓ Übernehmen') : null,
+        // Regel anbieten, sobald eine normale Kostenart gewählt ist und die Zeile nicht schon über eine Regel grün ist
+        wahl.kostenartId && !wahl.kostenartId.startsWith('_') && !wahl.regelId && (wahl.farbe !== 'gruen' || zustand.regelFrage.has(u.schluessel))
+          ? h('button.klein', { type: 'button', title: 'Künftige Umsätze dieser Art automatisch so zuordnen (dann grün)', onclick: () => regelMerken(z) }, '📌 Regel merken') : null,
+        h('button.klein.leise', { type: 'button', title: 'Ohne Buchung als erledigt markieren (z. B. schon anders erfasst)', onclick: () => ignoriere([u.schluessel]) }, '✕ Ignorieren')));
   };
 
   const summe = gewaehlt.reduce((s, z) => s + inCent(z.u.betrag), 0);
@@ -277,7 +280,7 @@ function pruefliste(el, ctx, zeilen) {
       gebuchte.length ? h('label.check', h('input', { type: 'checkbox', checked: zustand.zeigeGebuchte, onchange: e => { zustand.zeigeGebuchte = e.target.checked; neuZeichnen(); } }), ` ${gebuchte.length} schon gebuchte anzeigen`) : null),
     gewaehlt.length ? h('div.massenleiste', h('strong', `${gewaehlt.length} markiert`), h('span', `Summe ${betrag(ausCent(summe))} €`), massenKa,
       h('button.gefahr.klein', { type: 'button', onclick: () => ignoriere(gewaehlt.map(z => z.u.schluessel)) }, 'Markierte ignorieren'),
-      h('button.primaer', { type: 'button', onclick: uebernehmen }, `✓ Übernehmen (${gewaehlt.filter(z => z.wahl.kostenartId).length})`)) : null,
+      h('button.primaer', { type: 'button', onclick: () => uebernehmen() }, `✓ Übernehmen (${gewaehlt.filter(z => z.wahl.kostenartId).length})`)) : null,
     liste.length ? h('div.tabelle-scroll', h('table.einfach.pruefliste', h('thead', h('tr', h('th'), h('th'), h('th', 'Datum'), h('th', 'Umsatz'), h('th.zahl', 'Betrag'), h('th', 'Zuordnung'), h('th'))), h('tbody', liste.map(zeile))))
       : h('p.leer', store.daten.bankOffen.length ? 'Keine offenen Umsätze für diese Auswahl.' : 'Die Prüfliste ist leer. Oben einen Kontoauszug einlesen.'),
     gebuchte.length && !zustand.zeigeGebuchte ? h('p.fussnote', `${gebuchte.length} Umsätze sind schon gebucht (z. B. von Hand erfasst oder Gegenbuchung einer Umbuchung) und ausgeblendet. `,

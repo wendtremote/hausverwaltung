@@ -226,6 +226,8 @@ table.kostenarten tr.markiert { background: #fff3cd; }
 table.kostenarten tr.ausgeblendet input.name { text-decoration: line-through; color: var(--leise); }
 tbody.drop-ziel { outline: 2px dashed var(--blau); }
 .aktionen-zelle { white-space: nowrap; }
+.pruefliste .aktionen-zelle { vertical-align: top; }
+.pruefliste .aktionen-zelle button.klein { display: block; width: 100%; margin: 0 0 .3rem; }
 
 /* Import */
 .ablage { border: 2px dashed #9fb3c8; border-radius: 10px; padding: 1.4rem; text-align: center; background: var(--weiss); margin: 1rem 0; }
