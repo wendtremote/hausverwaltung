@@ -48,10 +48,13 @@ function einlesen(el, ctx) {
   const lies = async datei => {
     const text = dekodiere(await datei.arrayBuffer());
     // Konto an der IBAN im Kopf der Datei erkennen
-    const vorspann = leseKontoauszug(text).kopfZeile;
-    const kopfText = text.split(/\r?\n/).slice(0, Math.min(vorspann, 12)).join(' ').replace(/(DE\d{2})[\s]?(\d{4})[\s]?(\d{4})[\s]?(\d{4})[\s]?(\d{4})[\s]?(\d{2})/g, '$1$2$3$4$5$6');
-    const erkannt = konten.find(k => k.iban && kopfText.includes(k.iban.replace(/\s/g, '').toUpperCase()));
-    if (erkannt && erkannt.id !== kontoSel.value) { kontoSel.value = erkannt.id; meldung(`Konto ${erkannt.name} an der IBAN erkannt.`); }
+    const erst = leseKontoauszug(text);
+    const vorspann = erst.kopfZeile;
+    const kopfText = erst.kontoIban + ' ' + text.split(/\r?\n/).slice(0, Math.min(vorspann, 12)).join(' ').replace(/(DE\d{2})[\s]?(\d{4})[\s]?(\d{4})[\s]?(\d{4})[\s]?(\d{4})[\s]?(\d{2})/g, '$1$2$3$4$5$6');
+    // sonst an der Bank-Vorlage: Konto ohne IBAN, dessen Name die Bank nennt (z. B. „Commerzbank“)
+    const erkannt = konten.find(k => k.iban && kopfText.includes(k.iban.replace(/\s/g, '').toUpperCase()))
+      || (erst.vorlage ? konten.find(k => !k.iban && k.name.toLowerCase().includes(erst.vorlage.id)) : null);
+    if (erkannt && erkannt.id !== kontoSel.value) { kontoSel.value = erkannt.id; meldung(`Konto ${erkannt.name} ${erkannt.iban ? 'an der IBAN' : 'am Namen der Bank'} erkannt.`); }
     const kontoId = kontoSel.value;
     zustand.konto = kontoId;
     const gespeichert = store.daten.einstellungen.csvZuordnung?.[kontoId];
@@ -77,7 +80,7 @@ function vorschau(ctx) {
   const f = zustand.datei;
   const neuLesen = () => {
     const r = leseKontoauszug(f.text, { trenner: f.trenner, kopfZeile: f.kopfZeile, spalten: f.spalten, signatur: signatur(f.kopf) });
-    Object.assign(zustand.datei, { umsaetze: r.umsaetze, fehler: r.fehler, kopf: r.kopf });
+    Object.assign(zustand.datei, { umsaetze: r.umsaetze, fehler: r.fehler, kopf: r.kopf, infoZeilen: r.infoZeilen, kontoIban: r.kontoIban });
     ctx.app.zeigeSeite({ scrollBehalten: true });
   };
   const spaltenWahl = Object.entries(SPALTEN).map(([feld, text]) => h('label.feld', h('span', text),
@@ -99,6 +102,8 @@ function vorschau(ctx) {
   const beispiel = f.umsaetze.slice(0, 6);
   return h('div.csv-vorschau',
     h('h3', `Datei „${f.name}“ für ${kontoName(store, f.kontoId)}: ${f.umsaetze.length} Umsätze erkannt`,
+      f.vorlage ? h('span.leise', ` · Vorlage ${f.vorlage.name}`) : null,
+      f.infoZeilen ? h('span.leise', ` · ${f.infoZeilen} Hinweiszeile${f.infoZeilen > 1 ? 'n' : ''} der Bank ohne Betrag übersprungen`) : null,
       f.fehler.length ? h('span.gelb', ` · ${f.fehler.length} Zeilen nicht lesbar`) : null),
     h('details', { open: !ok }, h('summary', 'Spalten-Zuordnung prüfen'),
       h('p.hilfe', 'Die Zuordnung wird je Konto gespeichert und beim nächsten Auszug derselben Bank automatisch verwendet.'),
@@ -129,7 +134,8 @@ function uebernimmDatei(ctx) {
   }
   // IBAN des eigenen Kontos aus dem Vorspann übernehmen, falls noch nicht eingetragen
   const konto = store.konto(kontoId);
-  const ibanVorspann = !konto.iban && /\b(DE\d{2}(?:\s?\d{4}){4}\s?\d{2})\b/.exec(f.text.split(/\r?\n/).slice(0, f.kopfZeile).join(' '))?.[1]?.replace(/\s/g, '');
+  const ibanFrei = i => !!i && !store.daten.konten.some(k => k.id !== kontoId && k.iban && k.iban.replace(/\s/g, '').toUpperCase() === i);
+  const ibanVorspann = konto.iban ? null : ibanFrei(f.kontoIban) ? f.kontoIban : (/\b(DE\d{2}(?:\s?\d{4}){4}\s?\d{2})\b/.exec(f.text.split(/\r?\n/).slice(0, f.kopfZeile).join(' '))?.[1]?.replace(/\s/g, ''));
   // Anfangsbestand aus der Saldo-Spalte (nur beim ersten Auszug eines Kontos)
   const mitSaldo = f.umsaetze.filter(u => u.saldo !== null).sort((a, b) => a.datum.localeCompare(b.datum) || a.zeile - b.zeile);
   const ersteZeile = mitSaldo.length ? (f.umsaetze[0].datum <= f.umsaetze[f.umsaetze.length - 1].datum ? mitSaldo[0] : [...mitSaldo].sort((a, b) => a.datum.localeCompare(b.datum) || b.zeile - a.zeile)[0]) : null;

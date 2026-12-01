@@ -1,5 +1,5 @@
 // CSV-Kontoauszüge lesen: Zeichensatz, Trennzeichen, Kopfzeile und Spalten erkennen.
-// Allgemein für jede Bank; feste Vorlagen je Bank kommen später als Einträge in VORLAGEN hinzu.
+// Allgemein für jede Bank; feste Vorlagen je Bank (VORLAGEN) gehen vor, wenn ihre Kopfzeile erkannt wird.
 
 /** Bytes in Text: UTF-8, sonst Windows-1252 (typisch für deutsche Banken) */
 export function dekodiere(bytes) {
@@ -61,10 +61,49 @@ const MUSTER = {
 };
 export const SPALTEN = {
   datum: 'Buchungsdatum', valuta: 'Valuta (optional)', betrag: 'Betrag (+/−)', soll: 'Soll / Ausgang (falls getrennt)', haben: 'Haben / Eingang (falls getrennt)',
-  name: 'Name (Empfänger/Auftraggeber)', iban: 'IBAN Gegenkonto', zweck: 'Verwendungszweck', text: 'Buchungstext', saldo: 'Saldo nach Buchung',
+  name: 'Name (Empfänger/Auftraggeber)', name2: 'Name, 2. Spalte (z. B. Sender)', iban: 'IBAN Gegenkonto', zweck: 'Verwendungszweck', text: 'Buchungstext / Umsatzart', details: 'Langer Buchungstext (optional)', saldo: 'Saldo nach Buchung', eigeneIban: 'IBAN des eigenen Kontos',
 };
 
 const norm = s => (s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9/() ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Feste Vorlagen je Bank, erkannt an der Kopfzeile. Spalten werden über ihre Überschrift gefunden.
+ * Zusätzliche Felder: name2 (zweite Namensspalte, z. B. Sender), details (langer Buchungstext),
+ * eigeneIban (IBAN des eigenen Kontos, nicht des Gegenkontos), kategorie (Kategorie der Bank).
+ */
+export const VORLAGEN = [
+  {
+    id: 'commerzbank', name: 'Commerzbank',
+    passt: n => ['iban kontoinhaber', 'umsatzart', 'buchungstext', 'verwendungszweck'].every(x => n.includes(x)),
+    spalten: { datum: 'buchungstag', valuta: 'wertstellung', text: 'umsatzart', details: 'buchungstext', betrag: 'betrag', eigeneIban: 'iban kontoinhaber', kategorie: 'kategorie', name2: 'sender', name: 'empfaenger', zweck: 'verwendungszweck' },
+  },
+];
+
+/** Bank-Vorlage zur Kopfzeile: { id, name, spalten } oder null */
+export function erkenneVorlage(kopf) {
+  const n = (kopf || []).map(norm);
+  const v = VORLAGEN.find(x => x.passt(n));
+  if (!v) return null;
+  const spalten = {};
+  for (const [feld, titel] of Object.entries(v.spalten)) { const i = n.indexOf(titel); if (i >= 0) spalten[feld] = i; }
+  return { id: v.id, name: v.name, spalten };
+}
+
+const IBAN = /\b([A-Z]{2}\d{2}[A-Z0-9]{11,30})\b/g;
+/** Prüfziffer einer IBAN (Modulo 97) – trennt echte IBANs von Gläubiger-IDs und Aktenzeichen */
+export function ibanGueltig(iban) {
+  const t = String(iban || '').replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(t) || (t.startsWith('DE') && !/^DE\d{20}$/.test(t))) return false;
+  const z = (t.slice(4) + t.slice(0, 4)).replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55));
+  let r = 0;
+  for (const c of z) r = (r * 10 + +c) % 97;
+  return r === 1;
+}
+/** Erste gültige IBAN im Text, die nicht die eigene ist */
+export function ibanAusText(text, eigene = '') {
+  for (const m of String(text || '').toUpperCase().matchAll(IBAN)) if (m[1] !== eigene && ibanGueltig(m[1])) return m[1];
+  return '';
+}
 
 /** Kopfzeile suchen (Banken setzen oft einige Zeilen Kontoinformationen davor) */
 export function findeKopf(zeilen) {
@@ -131,9 +170,13 @@ export function leseKontoauszug(text, zuordnung = null) {
   const zeilen = zerlegeCsv(text, trenner);
   const kopfZeile = zuordnung?.kopfZeile ?? findeKopf(zeilen);
   const kopf = zeilen[kopfZeile] || [];
-  const geraten = ratSpalten(kopf);
-  const spalten = zuordnung?.spalten && zuordnung.signatur === signatur(kopf) ? { ...zuordnung.spalten } : geraten;
+  const vorlage = erkenneVorlage(kopf);
+  const geraten = vorlage ? vorlage.spalten : ratSpalten(kopf);
+  // Gespeicherte Zuordnung gilt, wenn sie zur Datei passt (eine ältere, nur geratene Zuordnung ersetzt die Bank-Vorlage)
+  const gespeichert = zuordnung?.spalten && zuordnung.signatur === signatur(kopf) && !(vorlage && zuordnung.spalten.eigeneIban === undefined);
+  const spalten = gespeichert ? { ...zuordnung.spalten } : { ...geraten };
   const umsaetze = [], fehler = [];
+  let kontoIban = '', infoZeilen = 0;
   for (let i = kopfZeile + 1; i < zeilen.length; i++) {
     const z = zeilen[i];
     const wert = f => (spalten[f] !== undefined && spalten[f] !== null && spalten[f] !== '' ? z[+spalten[f]] : undefined);
@@ -145,17 +188,27 @@ export function leseKontoauszug(text, zuordnung = null) {
     }
     if (!datum && betrag === null) continue; // Leer- oder Summenzeile
     if (!datum || betrag === null) { fehler.push({ zeile: i + 1, text: z.join(' | ') }); continue; }
-    umsaetze.push({
+    if (betrag === 0) { infoZeilen++; continue; } // Hinweis der Bank ohne Geldbewegung
+    const eigene = (wert('eigeneIban') || '').replace(/\s+/g, '').toUpperCase();
+    if (eigene && !kontoIban) kontoIban = eigene;
+    const n1 = wert('name') || '', n2 = wert('name2') || '';
+    const zweck = (wert('zweck') || '').replace(/\s+/g, ' ');
+    const details = (wert('details') || '').replace(/\s+/g, ' ');
+    let iban = (wert('iban') || '').replace(/\s+/g, '').toUpperCase();
+    if (!iban && (spalten.details !== undefined || spalten.iban === undefined)) iban = ibanAusText(zweck, eigene) || ibanAusText(details, eigene);
+    const u = {
       datum, betrag,
-      name: wert('name') || '',
-      iban: (wert('iban') || '').replace(/\s+/g, '').toUpperCase(),
-      zweck: (wert('zweck') || '').replace(/\s+/g, ' '),
+      name: (betrag > 0 ? n2 || n1 : n1 || n2) || (details && zweck && details.includes(zweck) ? details.slice(0, details.indexOf(zweck)).trim() : ''),
+      iban, zweck: zweck || details,
       text: wert('text') || '',
       saldo: leseZahl(wert('saldo')),
       zeile: i + 1,
-    });
+    };
+    if (details && details !== u.zweck) u.details = details;
+    if (wert('kategorie')) u.kategorie = wert('kategorie');
+    umsaetze.push(u);
   }
-  return { trenner, kopfZeile, kopf, spalten, geraten, umsaetze, fehler };
+  return { trenner, kopfZeile, kopf, spalten, geraten, vorlage: vorlage ? { id: vorlage.id, name: vorlage.name } : null, kontoIban, infoZeilen, umsaetze, fehler };
 }
 
 /** Wiedererkennung einer Bank-Datei an ihren Spaltenüberschriften */

@@ -112,6 +112,10 @@ Hausverwaltung/
   Nach einer Zuordnung von Hand fragt „Regel merken?“. Nicht übernommene Zeilen bleiben stehen.
   Für die Erkennung von Umbuchungen die IBAN der Konten unter Einstellungen → Konten eintragen
   (wird beim ersten Auszug meist automatisch übernommen).
+  **Commerzbank:** feste Vorlage. Das Konto wird an der eigenen IBAN (bzw. am Kontonamen „Commerzbank“)
+  erkannt, der Name kommt bei Eingängen aus „Sender“, bei Ausgängen aus „Empfänger“, Hinweiszeilen der
+  Bank ohne Betrag werden übersprungen. Darlehensraten mit „Tilgung … Zinsen …“ im Text werden genau
+  so aufgeteilt, wie die Bank es angibt; das Darlehen wird an der Vertragsnummer („AZ …“) gefunden.
 - **Verrechnung** (unter „Mehr“)**:** Zahlt das Konto von Haus 1 etwas für Haus 2, schuldet Haus 2 den Betrag (Heimatbereich der
   Konten unter Einstellungen). Umbuchungen gleichen aus; „Ausgleichen …“ für Ausgleiche ohne Überweisung.
 - **Darlehen** (unter „Mehr“)**:** Die Darlehenszeilen der alten Tabelle werden erkannt („Alle anlegen“). Angezeigt werden Rate,

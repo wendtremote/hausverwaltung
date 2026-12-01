@@ -3,7 +3,7 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 4;
-export const APP_VERSION = '4.0.0 (Phase 4)';
+export const APP_VERSION = '4.1.0 (Phase 4, Commerzbank)';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
 export const ARTEN = {

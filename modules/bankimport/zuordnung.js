@@ -9,6 +9,22 @@ const tage = (a, b) => Math.abs((new Date(a) - new Date(b)) / 864e5);
 const ALLGEMEIN = new Set(['darlehen', 'zinsen', 'tilgung', 'kosten', 'miete', 'summe', 'rechnung', 'abschlag', 'zahlung', 'gmbh', 'stadt', 'versicherung', 'energie', 'haus', 'konto', 'sonstige', 'privat', 'strasse', 'str', 'oberhausen', 'duisburg', 'nebenkosten', 'vorauszahlung', 'eingang', 'ausgang', 'bank',
   'commerzbank', 'sparkasse', 'volksbank', 'und', 'der', 'die', 'das', 'fuer', 'von', 'mit', 'eur', 'gbr', 'zum', 'zur', 'vom', 'ein', 'per', 'sepa', 'lastschrift', 'gutschrift', 'ueberweisung', 'dauerauftrag']);
 
+/** Andere Wörter der Banken für dieselbe Sache */
+const SYNONYME = [[/grundbesitzabgabe|grundabgabe/, 'grundsteuer'], [/abfallgebuehr|muellgebuehr/, 'muellabfuhr']];
+
+/** Bereiche, deren Straße (aus der Beschreibung) im Text vorkommt – auch abgekürzt oder getrennt („GARTENSTR.“, „GART ENSTRASSE“) */
+export function bereicheImText(daten, text) {
+  const ohne = text.replace(/\s/g, '');
+  const ids = new Set();
+  for (const b of daten.bereiche || []) {
+    for (const w of norm(b.beschreibung).split(' ')) {
+      const stamm = w.replace(/(strasse|str|weg|platz|allee)$/, '');
+      if (/^[a-z]{5,}$/.test(stamm) && ohne.includes(stamm)) ids.add(b.id);
+    }
+  }
+  return ids;
+}
+
 /** Text eines Umsatzes für den Vergleich */
 export function umsatzText(u) { return norm(`${u.name} ${u.zweck} ${u.text}`); }
 
@@ -66,15 +82,22 @@ export function schlageVor(daten, kontoId, u, { idx = indexe(daten) } = {}) {
     return { farbe: exakt.length === 1 || tage(b.datum, u.datum) < tage(exakt[1].datum, u.datum) ? 'gruen' : 'gelb', grund: `geplante Zahlung vom ${b.datum.split('-').reverse().join('.')}`, kostenartId: b.kostenartId, mieterId: b.mieterId, personId: b.personId, planBuchungId: b.id };
   }
   const text = umsatzText(u);
-  // 4b. Darlehensrate (eine Abbuchung = Zins + Tilgung): Vertragsnummer im Text oder Betrag = Rate
+  // 4b. Darlehensrate (eine Abbuchung = Zins + Tilgung): Vertragsnummer im Text, Aufteilung im Text oder Betrag = Rate
   if (cent < 0) {
-    for (const dl of daten.darlehen || []) {
-      if (dl.erledigt || !dl.zinsKostenartIds.length || !dl.tilgungKostenartIds.length) continue;
-      const nr = dl.vertragsnummer && text.replace(/\s/g, '').includes(norm(dl.vertragsnummer).replace(/\s/g, ''));
+    const kandidaten = (daten.darlehen || []).filter(dl => !dl.erledigt && dl.zinsKostenartIds.length && dl.tilgungKostenartIds.length);
+    const mitNr = dl => !!dl.vertragsnummer && norm(dl.vertragsnummer).replace(/\s/g, '').length >= 5 && text.replace(/\s/g, '').includes(norm(dl.vertragsnummer).replace(/\s/g, ''));
+    for (const dl of [...kandidaten.filter(mitNr), ...kandidaten.filter(dl => !mitNr(dl))]) {
+      const nr = mitNr(dl);
       const a = darlehenAufteilung(daten, dl, u, { geplant });
       if (!nr && !a.rateTreffer && !a.planTreffer) continue;
-      return { farbe: nr || a.planTreffer || a.rateTreffer ? 'gruen' : 'gelb', grund: `Darlehensrate ${dl.name}: Zins ${(a.zins / 100).toFixed(2).replace('.', ',')} + Tilgung ${(a.tilgung / 100).toFixed(2).replace('.', ',')}${a.geschaetzt ? ' (Aufteilung geschätzt)' : ''}`,
+      const wie = a.ausText ? ' (laut Bank)' : a.geschaetzt ? ' (Aufteilung geschätzt)' : '';
+      return { farbe: 'gruen', grund: `Darlehensrate ${dl.name}: Zins ${(a.zins / 100).toFixed(2).replace('.', ',')} + Tilgung ${(a.tilgung / 100).toFixed(2).replace('.', ',')}${wie}`,
         kostenartId: '_darlehen:' + dl.id, aufteilung: { zins: a.zins, tilgung: a.tilgung, zinsPlanId: a.zinsPlanId, tilgungPlanId: a.tilgungPlanId } };
+    }
+    const t = aufteilungAusText(u);
+    if (t && t.zins + t.tilgung === -cent) {
+      const az = /\b(?:az|vertrag|darlehen)\.?:?\s*(\d[\d ]{5,}\d)/i.exec(`${u.zweck} ${u.details || ''}`)?.[1]?.replace(/\s/g, '');
+      return { farbe: 'weiss', grund: `Darlehensrate${az ? ' ' + az : ''} (Zins ${(t.zins / 100).toFixed(2).replace('.', ',')} + Tilgung ${(t.tilgung / 100).toFixed(2).replace('.', ',')} laut Bank), aber kein passendes Darlehen – unter Darlehen anlegen${az ? ' mit Vertragsnummer ' + az : ''}` };
     }
   }
   // 5. Mieter am Namen erkennen (nur Eingänge)
@@ -82,8 +105,10 @@ export function schlageVor(daten, kontoId, u, { idx = indexe(daten) } = {}) {
     for (const m of daten.mieter || []) {
       const ws = woerter(m.name).filter(w => !/^(\d?(eg|og|dg)|anbau|hochpaterre|hochparterre)$/.test(w));
       if (!ws.length || !ws.some(w => hatWort(text, w))) continue;
-      const k = daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === 'miete' && !x.ausgeblendet) || daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === 'miete');
-      if (k) return { farbe: 'gelb', grund: `Mieter ${m.name}?`, kostenartId: k.id, mieterId: m.id };
+      // „Nebenkosten 2025“ ohne „Miete“ = Nachzahlung aus der Abrechnung
+      const gruppe = /nebenkosten|betriebskosten|nachzahlung/.test(text) && !/\bmiete\b/.test(text) && daten.kostenarten.some(x => x.mieterId === m.id && x.gruppeId === 'nebenkosten') ? 'nebenkosten' : 'miete';
+      const k = daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === gruppe && !x.ausgeblendet) || daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === gruppe);
+      if (k) return { farbe: 'gelb', grund: `Mieter ${m.name}${gruppe === 'nebenkosten' ? ', Nebenkosten-Abrechnung' : ''}?`, kostenartId: k.id, mieterId: m.id };
     }
   }
   // 6. Frühere Umsätze mit gleichem Namen
@@ -94,23 +119,39 @@ export function schlageVor(daten, kontoId, u, { idx = indexe(daten) } = {}) {
   }
   // 7. Name der Kostenart im Text; bei ähnlichem Betrag einer geplanten Zahlung bevorzugt
   let best = null;
+  const textS = text + SYNONYME.filter(([re]) => re.test(text)).map(([, w]) => ' ' + w).join('');
+  const hausImText = bereicheImText(daten, text);
   for (const k of daten.kostenarten) {
     if (k.ausgeblendet) continue;
     const ws = woerter(k.name);
-    const n = ws.filter(w => hatWort(text, w)).length;
+    const treffer = ws.filter(w => hatWort(textS, w));
+    const n = treffer.length;
     if (!n) continue;
     const art = idx.gruppe.get(k.gruppeId)?.art;
     if ((art === 'einnahme' && cent < 0) || (art === 'ausgabe' && cent > 0)) continue;
     const plan = geplant.find(b => b.kostenartId === k.id && Math.abs(inCent(b.betrag) - Math.abs(cent)) <= Math.abs(cent) * 0.25);
-    const wert = n * 10 + (plan ? 5 : 0) + Math.min(5, ws.join('').length / 4);
+    const wert = n * 10 + (plan ? 5 : 0) + Math.min(5, treffer.join('').length / 4) + (hausImText.has(k.bereichId) ? 3 : 0);
     if (!best || wert > best.wert) best = { wert, k, plan };
   }
   if (best) return { farbe: 'gelb', grund: best.plan ? `ähnlich geplanter Zahlung (${best.k.name})` : `Name passt zu „${best.k.name}“`, kostenartId: best.k.id, planBuchungId: best.plan?.id || null, mieterId: best.k.mieterId || null, personId: best.k.personId || null };
   return { farbe: 'weiss', grund: '' };
 }
 
+/** Aufteilung, die die Bank in den Text schreibt, z. B. „Tilgung 618,13 Zinsen 74,22“ (Cent) oder null */
+export function aufteilungAusText(u) {
+  const t = `${u.zweck || ''} ${u.details || ''}`;
+  const z = '(\\d{1,3}(?:\\.\\d{3})*,\\d{2}|\\d+,\\d{2})';
+  const m1 = new RegExp(`tilgung:?\\s*${z}\\s*(?:eur\\s*)?,?\\s*zinsen:?\\s*${z}`, 'i').exec(t);
+  const m2 = !m1 && new RegExp(`zinsen:?\\s*${z}\\s*(?:eur\\s*)?,?\\s*tilgung:?\\s*${z}`, 'i').exec(t);
+  const c = x => Math.round(+x.replace(/\./g, '').replace(',', '.') * 100);
+  if (m1) return { tilgung: c(m1[1]), zins: c(m1[2]) };
+  if (m2) return { zins: c(m2[1]), tilgung: c(m2[2]) };
+  return null;
+}
+
 /**
  * Aufteilung einer Darlehensrate in Zins und Tilgung (Cent):
+ * 0. Aufteilung im Text der Bank (Commerzbank: „Tilgung … Zinsen …“)
  * 1. passende geplante Zins- und Tilgungsbuchung, deren Summe stimmt
  * 2. Prognose aus Restschuld und Zinssatz für den Monat
  * 3. sonst Zins wie zuletzt gebucht (geschätzt)
@@ -122,6 +163,8 @@ export function darlehenAufteilung(daten, dl, u, { geplant = null } = {}) {
   const zp = nah(dl.zinsKostenartIds), tp = nah(dl.tilgungKostenartIds);
   const v = darlehenVerlauf(daten, dl, { heute: u.datum });
   const rateTreffer = !!v.rate && v.rate === gesamt;
+  const t = aufteilungAusText(u);
+  if (t && t.zins + t.tilgung === gesamt) return { zins: t.zins, tilgung: t.tilgung, zinsPlanId: zp?.id || null, tilgungPlanId: tp?.id || null, planTreffer: !!(zp && tp && inCent(zp.betrag) + inCent(tp.betrag) === gesamt), rateTreffer, ausText: true };
   if (zp && tp && inCent(zp.betrag) + inCent(tp.betrag) === gesamt) return { zins: inCent(zp.betrag), tilgung: inCent(tp.betrag), zinsPlanId: zp.id, tilgungPlanId: tp.id, planTreffer: true, rateTreffer };
   const monat = u.datum.slice(0, 7);
   const p = v.prognose.find(x => x.monat === monat) || v.prognose[0];
