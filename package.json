@@ -1,0 +1,11 @@
+{
+  "name": "hausverwaltung",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hausverwaltung & Vermögensspiegel – Browser-App ohne Server",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8765",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

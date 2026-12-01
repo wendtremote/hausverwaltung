@@ -1,0 +1,7 @@
+# Keine echten Daten ins Repository!
+*.ods
+*.xlsx
+*.csv
+hausverwaltung_*.json
+daten*.json
+.DS_Store

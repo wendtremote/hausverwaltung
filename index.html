@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hausverwaltung</title>
+  <meta name="theme-color" content="#1f4e79">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/druck.css">
+  <!-- Optional: Google-Client-ID fest eintragen (sonst in den Einstellungen je Gerät) -->
+  <script src="config.js"></script>
+</head>
+<body>
+  <div id="app"><p style="padding:2rem">Lade Hausverwaltung …</p></div>
+  <noscript>Bitte JavaScript aktivieren.</noscript>
+  <script type="module" src="core/app.js"></script>
+  <script>
+    // Falls die App nicht startet (Datei fehlt, falscher Ordner, Seite geschützt): verständliche Meldung statt "Lade …"
+    window.hvStartFehler = [];
+    addEventListener('error', e => { const q = e.target && (e.target.src || e.target.href); hvStartFehler.push(q ? 'nicht geladen: ' + q : (e.message || 'Fehler')); }, true);
+    setTimeout(() => {
+      if (window.hvApp) return;
+      const el = document.getElementById('app');
+      el.innerHTML = '<div style="padding:2rem;max-width:44rem;font:16px system-ui,sans-serif;line-height:1.5"><h2>Die App ist nicht gestartet</h2>' +
+        '<p>Häufige Ursachen:</p><ul>' +
+        '<li>Die Datei wurde direkt geöffnet (Adresse beginnt mit <code>file://</code>). Die App braucht einen Webserver, z. B. GitHub Pages, Netlify oder <code>python3 -m http.server</code>.</li>' +
+        '<li>Es wurde nur <code>index.html</code> hochgeladen. Es muss der ganze Ordner sein (mit <code>core</code>, <code>modules</code>, <code>css</code>, <code>lib</code>).</li>' +
+        '<li>Die Seite ist mit Passwort geschützt und wird in einer Vorschau angezeigt: bitte die Adresse in einem eigenen Tab öffnen.</li></ul>' +
+        (hvStartFehler.length ? '<p><strong>Meldungen:</strong></p><pre style="white-space:pre-wrap;background:#f4f4f4;padding:.6rem">' + hvStartFehler.slice(0, 8).map(x => String(x).replace(/</g, '&lt;')).join('\n') + '</pre>' : '') +
+        '<p><button onclick="location.reload()">Neu laden</button></p></div>';
+    }, 8000);
+  </script>
+</body>
+</html>

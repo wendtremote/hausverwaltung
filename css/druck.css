@@ -1,0 +1,61 @@
+/* A4-Druck. Berichte werden in #druckbereich aufgebaut (body.druckmodus).
+   Ohne Bericht (Strg+P) wird die aktuelle Seite ohne Kopfzeile gedruckt. */
+@media print {
+  :root { font-size: 10pt; }
+  body { background: #fff; color: #000; }
+  .kopf, .filterleiste, .aktionen, .neu-buchung, .massenleiste, .hilfe, .toasts, .banner, .popover, .kontextmenue, button, details.verlauf { display: none !important; }
+  main { padding: 0; max-width: none; }
+  .tabelle-scroll, .matrix-scroll { overflow: visible; max-height: none; border: none; }
+  .karte { border: none; padding: 0; break-inside: avoid; }
+  input, select { border: none !important; background: none !important; appearance: none; -webkit-appearance: none; padding: 0; }
+
+  body.druckmodus #app { display: none !important; }
+  body.druckmodus #druckbereich { display: block !important; }
+
+  .druckkopf { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.5pt solid #000; padding-bottom: 2mm; margin-bottom: 4mm; }
+  .druck-titel { font-size: 14pt; font-weight: 700; }
+  .druck-datum { font-size: 8.5pt; color: #444; }
+  .druck-untertitel { margin: 0 0 3mm; color: #333; }
+  #druckbereich h2 { font-size: 11.5pt; margin: 5mm 0 2mm; }
+  #druckbereich h2 small { font-weight: 400; font-size: 8.5pt; color: #444; }
+  #druckbereich h3 { font-size: 10pt; margin: 3mm 0 1.5mm; }
+  .neue-seite { break-before: page; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th, td { padding: 1mm 1.5mm; border-bottom: .4pt solid #bbb; text-align: left; }
+  .zahl { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .druck-tabelle thead th { border-bottom: 1pt solid #000; font-size: 8.5pt; }
+  .druck-tabelle tfoot td, .druck-tabelle tfoot th { border-top: 1pt solid #000; font-weight: 700; }
+  .druck-tabelle td.komm { font-size: 8pt; color: #333; }
+  .druck-tabelle tr.geplant td { font-style: italic; color: #555; }
+  .fussnote { font-size: 8pt; color: #444; }
+  .druck-tabelle { margin-bottom: 3mm; }
+  .druck-tabelle tr.gruppe td { padding-top: 1.5mm; border-bottom: .6pt solid #666; }
+  .druck-tabelle td.einzug { padding-left: 5mm; }
+  .druck-tabelle tr.gross th { font-size: 11pt; border-top: 1pt solid #000; border-bottom: 1pt solid #000; }
+  .druck-block { break-inside: auto; }
+  .druck-tabelle tr.abschnitt th { padding-top: 3mm; font-size: 10pt; border-bottom: 1pt solid #000; }
+  .druck-tabelle tr.summe th { border-top: .8pt solid #000; }
+  .leise { color: #555; } .klein { font-size: 8pt; }
+  .wb-raster { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 6mm; }
+  .checkbox-druck { font-family: sans-serif; }
+  .ampel { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: 50%; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ampel.gruen { background: #2ea043; } .ampel.rot { background: #d93025; }
+  .neg { color: #b00; } .pos { color: #060; }
+  td.ergebnis { font-weight: 700; }
+
+  /* Monatsmatrix im Querformat */
+  table.matrix { font-size: 7pt; table-layout: fixed; line-height: 1.15; }
+  table.matrix th.ka { width: 44mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+  table.matrix th, table.matrix td, table.matrix td.zelle { padding: .4mm 1mm; border-bottom: .3pt solid #ccc; min-width: 0; }
+  table.matrix thead th { border-bottom: 1pt solid #000; font-weight: 700; }
+  table.matrix tr.gruppe th { font-weight: 700; padding-top: 1.5mm; border-bottom: .6pt solid #000; }
+  table.matrix tr.summe th, table.matrix tr.summe td { font-weight: 700; border-bottom: .8pt solid #000; }
+  table.matrix tr.ergebnis th, table.matrix tr.ergebnis td { font-weight: 800; border-top: 1pt solid #000; border-bottom: 1pt solid #000; }
+  table.matrix td.geplant, table.matrix td.teils-geplant { font-style: italic; color: #666; }
+  table.matrix td.ueberfaellig { color: #b00; }
+  table.matrix td.summe { font-weight: 700; }
+  table.matrix .komm, table.matrix .anzahl { display: none; }
+  table.matrix tr.abstand td { border: none; height: 1.5mm; }
+}

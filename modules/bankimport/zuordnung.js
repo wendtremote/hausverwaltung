@@ -1,0 +1,215 @@
+// Prüfliste des CSV-Imports: Vorschläge je Umsatz, Regeln, Übernahme als Buchungen.
+import { inCent } from '../../core/format.js';
+import { indexe, artVon, kontoWirkung } from '../../core/calc.js';
+import { neueBuchung, neueKostenart, neueRegel } from '../../core/model.js';
+import { darlehenVerlauf } from '../darlehen/rechnen.js';
+
+const norm = s => (s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
+const tage = (a, b) => Math.abs((new Date(a) - new Date(b)) / 864e5);
+const ALLGEMEIN = new Set(['darlehen', 'zinsen', 'tilgung', 'kosten', 'miete', 'summe', 'rechnung', 'abschlag', 'zahlung', 'gmbh', 'stadt', 'versicherung', 'energie', 'haus', 'konto', 'sonstige', 'privat', 'strasse', 'str', 'oberhausen', 'duisburg', 'nebenkosten', 'vorauszahlung', 'eingang', 'ausgang', 'bank',
+  'commerzbank', 'sparkasse', 'volksbank', 'und', 'der', 'die', 'das', 'fuer', 'von', 'mit', 'eur', 'gbr', 'zum', 'zur', 'vom', 'ein', 'per', 'sepa', 'lastschrift', 'gutschrift', 'ueberweisung', 'dauerauftrag']);
+
+/** Text eines Umsatzes für den Vergleich */
+export function umsatzText(u) { return norm(`${u.name} ${u.zweck} ${u.text}`); }
+
+function woerter(name) {
+  return norm(name).split(' ').filter(w => (w.length >= 3 && !ALLGEMEIN.has(w) && !/^\d+$/.test(w)) || /^\d{6,}$/.test(w));
+}
+/** Kommt das Wort im Text vor? Kurze Wörter (z. B. RWW, LVM) nur als ganzes Wort */
+const hatWort = (text, w) => (w.length <= 3 ? (' ' + text + ' ').includes(' ' + w + ' ') : text.includes(w));
+
+/** Passt eine Regel auf den Umsatz? */
+export function regelPasst(r, u, kontoId) {
+  if (!r.enthaelt || !r.kostenartId) return false;
+  if (r.kontoId && r.kontoId !== kontoId) return false;
+  if (r.richtung === 'ein' && u.betrag < 0) return false;
+  if (r.richtung === 'aus' && u.betrag > 0) return false;
+  const such = norm(r.enthaelt);
+  if (!such) return false;
+  const feld = r.feld === 'name' ? norm(u.name) : r.feld === 'zweck' ? norm(u.zweck) : r.feld === 'iban' ? norm(u.iban) : umsatzText(u) + ' ' + norm(u.iban);
+  return feld.includes(such);
+}
+
+/** Wirkung (Cent, + = Geld kommt) einer Buchung, die aus dem Umsatz entstehen würde, passt zum Vorzeichen? */
+const betragFuerArt = (art, cent) => (art === 'einnahme' ? cent : -cent);
+
+/**
+ * Vorschlag für einen Umsatz.
+ * farbe: gruen (sicher), gelb (Vorschlag), weiss (unbekannt), gebucht (schon vorhanden, ausgeblendet)
+ */
+export function schlageVor(daten, kontoId, u, { idx = indexe(daten) } = {}) {
+  const cent = inCent(u.betrag);
+  const konten = daten.konten;
+  // 1. Umbuchung zwischen eigenen Konten (IBAN des Gegenkontos ist ein eigenes Konto)
+  const eigen = u.iban && konten.find(k => k.id !== kontoId && k.iban && k.iban.replace(/\s+/g, '').toUpperCase() === u.iban);
+  if (eigen) {
+    const gegen = daten.buchungen.find(b => b.status === 'bezahlt' && b.kontoId === eigen.id && b.gegenKontoId === kontoId && kontoWirkung(b, idx) === -cent && tage(b.datum, u.datum) <= 5);
+    if (gegen) return { farbe: 'gebucht', grund: `Gegenbuchung der Umbuchung vom ${eigen.name} ist schon vorhanden`, buchungId: gegen.id };
+    return { farbe: 'gruen', grund: `Umbuchung ${cent < 0 ? 'an' : 'von'} eigenes Konto ${eigen.name}`, kostenartId: '_umbuchung', gegenKontoId: eigen.id };
+  }
+  // 2. Bereits gebucht (z. B. von Hand erfasst oder in der einfachen Ansicht)
+  const schon = daten.buchungen.find(b => b.status === 'bezahlt' && b.kontoId === kontoId && !b.bankSchluessel && kontoWirkung(b, idx) === cent && tage(b.datum, u.datum) <= 3);
+  if (schon) return { farbe: 'gebucht', grund: 'bereits gebucht', buchungId: schon.id };
+  // 3. Regel
+  const regeln = [...(daten.regeln || [])].sort((a, b) => (b.kontoId ? 1 : 0) - (a.kontoId ? 1 : 0) || b.enthaelt.length - a.enthaelt.length);
+  const regel = regeln.find(r => regelPasst(r, u, kontoId) && idx.kostenart.has(r.kostenartId));
+  // 4. Passende geplante Zahlung
+  const geplant = daten.buchungen.filter(b => b.status === 'geplant' && (!b.kontoId || b.kontoId === kontoId) && tage(b.datum, u.datum) <= 12);
+  const passtPlan = b => betragFuerArt(artVon(b, idx), cent) === inCent(b.betrag);
+  if (regel) {
+    const plan = geplant.filter(b => b.kostenartId === regel.kostenartId).sort((a, b) => tage(a.datum, u.datum) - tage(b.datum, u.datum))[0];
+    return { farbe: 'gruen', grund: `Regel: ${regelText(regel, idx)}`, kostenartId: regel.kostenartId, mieterId: regel.mieterId, personId: regel.personId, regelId: regel.id, planBuchungId: plan?.id || null };
+  }
+  const exakt = geplant.filter(passtPlan).sort((a, b) => tage(a.datum, u.datum) - tage(b.datum, u.datum));
+  if (exakt.length) {
+    const b = exakt[0];
+    return { farbe: exakt.length === 1 || tage(b.datum, u.datum) < tage(exakt[1].datum, u.datum) ? 'gruen' : 'gelb', grund: `geplante Zahlung vom ${b.datum.split('-').reverse().join('.')}`, kostenartId: b.kostenartId, mieterId: b.mieterId, personId: b.personId, planBuchungId: b.id };
+  }
+  const text = umsatzText(u);
+  // 4b. Darlehensrate (eine Abbuchung = Zins + Tilgung): Vertragsnummer im Text oder Betrag = Rate
+  if (cent < 0) {
+    for (const dl of daten.darlehen || []) {
+      if (dl.erledigt || !dl.zinsKostenartIds.length || !dl.tilgungKostenartIds.length) continue;
+      const nr = dl.vertragsnummer && text.replace(/\s/g, '').includes(norm(dl.vertragsnummer).replace(/\s/g, ''));
+      const a = darlehenAufteilung(daten, dl, u, { geplant });
+      if (!nr && !a.rateTreffer && !a.planTreffer) continue;
+      return { farbe: nr || a.planTreffer || a.rateTreffer ? 'gruen' : 'gelb', grund: `Darlehensrate ${dl.name}: Zins ${(a.zins / 100).toFixed(2).replace('.', ',')} + Tilgung ${(a.tilgung / 100).toFixed(2).replace('.', ',')}${a.geschaetzt ? ' (Aufteilung geschätzt)' : ''}`,
+        kostenartId: '_darlehen:' + dl.id, aufteilung: { zins: a.zins, tilgung: a.tilgung, zinsPlanId: a.zinsPlanId, tilgungPlanId: a.tilgungPlanId } };
+    }
+  }
+  // 5. Mieter am Namen erkennen (nur Eingänge)
+  if (cent > 0) {
+    for (const m of daten.mieter || []) {
+      const ws = woerter(m.name).filter(w => !/^(\d?(eg|og|dg)|anbau|hochpaterre|hochparterre)$/.test(w));
+      if (!ws.length || !ws.some(w => hatWort(text, w))) continue;
+      const k = daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === 'miete' && !x.ausgeblendet) || daten.kostenarten.find(x => x.mieterId === m.id && x.gruppeId === 'miete');
+      if (k) return { farbe: 'gelb', grund: `Mieter ${m.name}?`, kostenartId: k.id, mieterId: m.id };
+    }
+  }
+  // 6. Frühere Umsätze mit gleichem Namen
+  const nameN = norm(u.name);
+  if (nameN.length >= 4) {
+    const frueher = [...daten.buchungen].reverse().find(b => b.bankName && norm(b.bankName) === nameN && idx.kostenart.has(b.kostenartId));
+    if (frueher) return { farbe: 'gelb', grund: 'wie frühere Zahlung an/von ' + u.name, kostenartId: frueher.kostenartId, mieterId: frueher.mieterId, personId: frueher.personId };
+  }
+  // 7. Name der Kostenart im Text; bei ähnlichem Betrag einer geplanten Zahlung bevorzugt
+  let best = null;
+  for (const k of daten.kostenarten) {
+    if (k.ausgeblendet) continue;
+    const ws = woerter(k.name);
+    const n = ws.filter(w => hatWort(text, w)).length;
+    if (!n) continue;
+    const art = idx.gruppe.get(k.gruppeId)?.art;
+    if ((art === 'einnahme' && cent < 0) || (art === 'ausgabe' && cent > 0)) continue;
+    const plan = geplant.find(b => b.kostenartId === k.id && Math.abs(inCent(b.betrag) - Math.abs(cent)) <= Math.abs(cent) * 0.25);
+    const wert = n * 10 + (plan ? 5 : 0) + Math.min(5, ws.join('').length / 4);
+    if (!best || wert > best.wert) best = { wert, k, plan };
+  }
+  if (best) return { farbe: 'gelb', grund: best.plan ? `ähnlich geplanter Zahlung (${best.k.name})` : `Name passt zu „${best.k.name}“`, kostenartId: best.k.id, planBuchungId: best.plan?.id || null, mieterId: best.k.mieterId || null, personId: best.k.personId || null };
+  return { farbe: 'weiss', grund: '' };
+}
+
+/**
+ * Aufteilung einer Darlehensrate in Zins und Tilgung (Cent):
+ * 1. passende geplante Zins- und Tilgungsbuchung, deren Summe stimmt
+ * 2. Prognose aus Restschuld und Zinssatz für den Monat
+ * 3. sonst Zins wie zuletzt gebucht (geschätzt)
+ */
+export function darlehenAufteilung(daten, dl, u, { geplant = null } = {}) {
+  const gesamt = -inCent(u.betrag);
+  const plaene = (geplant || daten.buchungen.filter(b => b.status === 'geplant' && tage(b.datum, u.datum) <= 12));
+  const nah = ids => plaene.filter(b => ids.includes(b.kostenartId)).sort((a, b) => tage(a.datum, u.datum) - tage(b.datum, u.datum))[0];
+  const zp = nah(dl.zinsKostenartIds), tp = nah(dl.tilgungKostenartIds);
+  const v = darlehenVerlauf(daten, dl, { heute: u.datum });
+  const rateTreffer = !!v.rate && v.rate === gesamt;
+  if (zp && tp && inCent(zp.betrag) + inCent(tp.betrag) === gesamt) return { zins: inCent(zp.betrag), tilgung: inCent(tp.betrag), zinsPlanId: zp.id, tilgungPlanId: tp.id, planTreffer: true, rateTreffer };
+  const monat = u.datum.slice(0, 7);
+  const p = v.prognose.find(x => x.monat === monat) || v.prognose[0];
+  let zins = p ? p.zins : (v.monate[v.monate.length - 1]?.zins ?? 0);
+  zins = Math.min(zins, gesamt);
+  return { zins, tilgung: gesamt - zins, zinsPlanId: zp?.id || null, tilgungPlanId: tp?.id || null, planTreffer: false, rateTreffer, geschaetzt: !p };
+}
+
+export function regelText(r, idx) {
+  const feld = { name: 'Name', zweck: 'Verwendungszweck', iban: 'IBAN', alles: 'Text' }[r.feld] || 'Text';
+  const k = idx?.kostenart.get(r.kostenartId);
+  return `${feld} enthält „${r.enthaelt}“${r.richtung ? (r.richtung === 'ein' ? ' (Eingang)' : ' (Ausgang)') : ''} → ${k ? k.name : '?'}`;
+}
+
+/** Regelvorschlag aus einem Umsatz: markantester Teil des Namens */
+export function regelVorschlag(u, wahl, kontoId) {
+  const name = (u.name || '').trim();
+  let enthaelt = name.split(/\s+/).filter(w => w.length >= 3 && !/^(gmbh|ag|kg|co|und|der|die|das|e\.?v\.?)$/i.test(w)).slice(0, 2).join(' ');
+  let feld = 'name';
+  if (!enthaelt) { feld = 'zweck'; enthaelt = (u.zweck || '').split(/\s+/).filter(w => w.length >= 4).slice(0, 2).join(' '); }
+  return neueRegel({ feld, enthaelt, kostenartId: wahl.kostenartId, mieterId: wahl.mieterId || null, personId: wahl.personId || null, richtung: u.betrag < 0 ? 'aus' : 'ein', kontoId: null });
+}
+
+/** Umbuchungs-Kostenart für eigene Konten im Bereich (anlegen, falls nötig) */
+export function umbuchungsKostenart(d, bereichId) {
+  let k = d.kostenarten.find(x => x.bereichId === bereichId && x.gruppeId === 'umbuchung' && x.eigeneKonten);
+  if (!k) {
+    k = { ...neueKostenart({ name: 'Umbuchung zwischen eigenen Konten', bereichId, gruppeId: 'umbuchung', sort: 999 }), eigeneKonten: true };
+    d.kostenarten.push(k);
+  }
+  return k;
+}
+
+/**
+ * Ausgewählte Zeilen der Prüfliste übernehmen (innerhalb von store.aendere aufrufen).
+ * zeilen: [{ offen (Eintrag aus bankOffen), wahl: {kostenartId, mieterId, personId, planBuchungId, gegenKontoId} }]
+ * Liefert die Anzahl neuer und bestätigter Buchungen.
+ */
+export function uebernehmeZeilen(d, zeilen) {
+  const idx = indexe(d);
+  let neu = 0, bestaetigt = 0;
+  const erledigt = new Set();
+  for (const { offen: u, wahl } of zeilen) {
+    if (!wahl?.kostenartId) continue;
+    const konto = d.konten.find(k => k.id === u.kontoId);
+    const cent = inCent(u.betrag);
+    const kommentar = [u.name, u.zweck].filter(Boolean).join(' · ').slice(0, 200);
+    if (wahl.kostenartId.startsWith('_darlehen:')) {
+      const dl = (d.darlehen || []).find(x => x.id === wahl.kostenartId.slice(10));
+      if (!dl) continue;
+      const a = wahl.aufteilung || darlehenAufteilung(d, dl, u);
+      for (const [teil, kId, planId] of [['zins', dl.zinsKostenartIds[0], a.zinsPlanId], ['tilgung', dl.tilgungKostenartIds[0], a.tilgungPlanId]]) {
+        const cents = a[teil];
+        const plan = planId && d.buchungen.find(b => b.id === planId && b.status === 'geplant');
+        if (plan) { Object.assign(plan, { status: 'bezahlt', betrag: cents / 100, datum: u.datum, kontoId: u.kontoId, bankSchluessel: u.schluessel, bankName: u.name, geaendertAm: new Date().toISOString() }); bestaetigt++; }
+        else {
+          const k = d.kostenarten.find(x => x.id === kId);
+          if (!k) continue;
+          d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: cents / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv' }), bankSchluessel: u.schluessel, bankName: u.name });
+          neu++;
+        }
+      }
+    } else if (wahl.kostenartId === '_umbuchung') {
+      const k = umbuchungsKostenart(d, konto?.heimatBereichId || 'privat');
+      d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag: -cent / 100, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv' }), gegenKontoId: wahl.gegenKontoId || null, bankSchluessel: u.schluessel, bankName: u.name });
+      neu++;
+    } else {
+      const k = d.kostenarten.find(x => x.id === wahl.kostenartId);
+      if (!k) continue;
+      const art = idx.gruppe.get(k.gruppeId)?.art;
+      const betrag = (art === 'einnahme' ? cent : -cent) / 100;
+      const plan = wahl.planBuchungId && d.buchungen.find(b => b.id === wahl.planBuchungId && b.status === 'geplant');
+      if (plan) {
+        Object.assign(plan, { status: 'bezahlt', betrag, datum: u.datum, kontoId: u.kontoId, bankSchluessel: u.schluessel, bankName: u.name, geaendertAm: new Date().toISOString() });
+        if (!plan.kommentar) plan.kommentar = kommentar;
+        if (wahl.mieterId) plan.mieterId = wahl.mieterId;
+        if (wahl.personId) plan.personId = wahl.personId;
+        bestaetigt++;
+      } else {
+        d.buchungen.push({ ...neueBuchung({ datum: u.datum, bereichId: k.bereichId, kostenartId: k.id, betrag, kontoId: u.kontoId, status: 'bezahlt', kommentar, quelle: 'csv',
+          mieterId: wahl.mieterId ?? k.mieterId ?? null, personId: wahl.personId ?? k.personId ?? null }), bankSchluessel: u.schluessel, bankName: u.name });
+        neu++;
+      }
+      if (wahl.regelId) { const r = d.regeln.find(x => x.id === wahl.regelId); if (r) r.treffer = (r.treffer || 0) + 1; }
+    }
+    erledigt.add(u.schluessel);
+  }
+  d.bankErledigt.push(...erledigt);
+  d.bankOffen = d.bankOffen.filter(u => !erledigt.has(u.schluessel));
+  return { neu, bestaetigt };
+}
