@@ -51,7 +51,7 @@ function start(el, ctx) {
       : ms.every(m => sollImMonat(m, monat) === null) ? h('p', 'Für die Mieter ist noch keine Sollmiete hinterlegt. Das lässt sich in der vollen Ansicht unter „Mieter“ mit einem Klick nachholen.')
       : h('ul.e-liste', ms.map(m => {
         const z = mietampel(store.daten, m, jahr, { heute })[+monat.slice(5) - 1];
-        return h('li', h('span.punkt.' + z.status), h('span', m.name), h('strong', text[z.status] + (z.status === 'gelb' ? `, es fehlen ${betrag(ausCent(z.rest))} €` : '')));
+        return h('li', h('span.punkt.' + z.status), h('span', h('a', { href: `#/einfach/tabelle?bereich=${m.bereichId}&jahr=${monat.slice(0, 4)}&mieter=${m.id}`, title: 'In der Monatstabelle zeigen' }, m.name)), h('strong', text[z.status] + (z.status === 'gelb' ? `, es fehlen ${betrag(ausCent(z.rest))} €` : '')));
       }))));
   }
   if (ef.kacheln.anstehend && app.modulAktiv('zahlungen')) {
@@ -159,13 +159,14 @@ function tabelle(el, ctx, params) {
   const bereichId = params.bereich && store.bereich(params.bereich) ? params.bereich : bereiche[0]?.id;
   const jahr = +(params.jahr || new Date().getFullYear());
   const m = matrix(store.daten, bereichId, jahr, { modus: 'prognose' });
+  if (params.mieter) setTimeout(() => document.querySelector('[data-mieter-ziel]')?.scrollIntoView({ block: 'center' }), 60);
   anhaengen(el,
     h('div.e-fuss.oben', h('button.e-mittel', { type: 'button', onclick: () => ctx.navigiere('einfach') }, '← Zur Startseite'),
       h('button.e-mittel', { type: 'button', onclick: () => ctx.navigiere('einfach/tabelle', { bereich: bereichId, jahr: jahr - 1 }) }, '◀ ' + (jahr - 1)),
       h('strong.e-jahr', jahr),
       h('button.e-mittel', { type: 'button', onclick: () => ctx.navigiere('einfach/tabelle', { bereich: bereichId, jahr: jahr + 1 }) }, (jahr + 1) + ' ▶')),
     h('div.e-wahl.reihe', bereiche.map(b => h('button.e-wahlknopf' + (b.id === bereichId ? '.aktiv' : ''), { type: 'button', onclick: () => ctx.navigiere('einfach/tabelle', { bereich: b.id, jahr }) }, b.name))),
-    h('div.tabelle-scroll.e-tabelle', matrixTabelle(ctx, m, { bereichId, jahr, heute: heuteIso(), interaktiv: false })),
+    h('div.tabelle-scroll.e-tabelle', matrixTabelle(ctx, m, { bereichId, jahr, heute: heuteIso(), interaktiv: false, mieterId: params.mieter || null })),
     h('p', 'Grau und schräg = geplant, noch nicht bezahlt.'),
   );
 }

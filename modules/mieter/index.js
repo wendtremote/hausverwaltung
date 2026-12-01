@@ -246,7 +246,8 @@ export default {
       if (!ms.length) return anhaengen(el, h('p.leise', 'Keine Mieter.'));
       anhaengen(el, h('ul.mietstatus', ms.map(m => {
         const z = mietampel(ctx.store.daten, m, +heute.slice(0, 4), { heute })[+monat.slice(5) - 1];
-        return h('li', h('span.punkt.' + z.status), m.name, ' ', h('small.leise', STATUS_TEXT[z.status] + (z.status === 'gelb' ? ` (Rest ${betrag(ausCent(z.rest))} €)` : '')));
+        return h('li', h('a.mietstatus-link', { href: `#/matrix?bereich=${m.bereichId}&jahr=${heute.slice(0, 4)}&mieter=${m.id}`, title: 'In der Monatsmatrix zeigen' },
+          h('span.punkt.' + z.status), m.name, ' ', h('small.leise', STATUS_TEXT[z.status] + (z.status === 'gelb' ? ` (Rest ${betrag(ausCent(z.rest))} €)` : '') + (z.ausGuthaben ? ' (aus Guthaben)' : ''))));
       })), h('a', { href: '#/mieter' }, 'Zur Mietampel →'));
     },
   }],

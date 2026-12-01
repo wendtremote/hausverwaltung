@@ -20,6 +20,7 @@ function render(el, ctx, params) {
   const setze = p => { ctx.setzeParameter(p); ctx.app.zeigeSeite({ scrollBehalten: true }); };
   const m = matrix(store.daten, bereichId, jahr, { heute, modus });
 
+  if (params.mieter) setTimeout(() => { const z = document.querySelector('[data-mieter-ziel]'); z?.scrollIntoView({ block: 'center' }); z?.querySelector('td.zelle')?.focus({ preventScroll: true }); }, 60);
   anhaengen(el, 
     h('div.seitenkopf', h('h1', 'Monatsmatrix ', h('span.leise', jahr)),
       h('div.aktionen',
@@ -33,7 +34,7 @@ function render(el, ctx, params) {
       h('div.legende', h('span.l-bezahlt', '1.234,00 bezahlt'), h('span.l-geplant', '1.234,00 geplant'), h('span.l-ueberfaellig', '1.234,00 überfällig'), h('span', '💬 Kommentar')),
     ),
     h('p.hilfe', 'Klick auf eine Zelle: Beträge ansehen, ändern oder neu eintragen. Rechtsklick: weitere Aktionen. „seit Januar“ = alle Monate bis einschließlich dieses Monats zusammengezählt (z. B. bei April: Januar + Februar + März + April). Rechts: Jahressumme und Durchschnitt je Monat.'),
-    h('div.tabelle-scroll.matrix-scroll', tabelle(ctx, m, { bereichId, jahr, heute, interaktiv: true })),
+    h('div.tabelle-scroll.matrix-scroll', tabelle(ctx, m, { bereichId, jahr, heute, interaktiv: true, mieterId: params.mieter || null })),
   );
 }
 
@@ -43,7 +44,7 @@ function jahrAuswahl(store, jahr) {
 }
 
 /** Tabelle bauen – für Bildschirm (interaktiv) und Druck */
-export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv }) {
+export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv, mieterId = null }) {
   const { store } = ctx;
   const kopf = h('tr', h('th.ka', 'Kostenart'), MONATE.map((mn, i) => h('th.zahl', { title: mn }, MONATE_KURZ[i])), h('th.zahl.summe', 'Summe'), h('th.zahl.schnitt', { title: 'Durchschnitt je Monat (Jahressumme ÷ Monate mit Werten)' }, 'Ø Monat'));
   const body = [];
@@ -64,7 +65,8 @@ export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv }) {
         { text: k.ausgeblendet ? 'Wieder einblenden' : 'Ausblenden', fn: () => store.aendere(k.ausgeblendet ? 'Kostenart eingeblendet' : 'Kostenart ausgeblendet', d => { const x = d.kostenarten.find(y => y.id === k.id); x.ausgeblendet = !x.ausgeblendet; }) },
       ]));
       const zellen = z.monate.map((c, mi) => zelle(ctx, c, { k, jahr, monat: mi + 1, heute, interaktiv }));
-      body.push(h('tr.ka-zeile', label, zellen, h('td.zahl.summe', betrag(ausCent(z.summe), { leerBeiNull: true })), schnittZelle(z.monate.map(c => c.cent))));
+      const mark = !!mieterId && k.mieterId === mieterId;
+      body.push(h('tr.ka-zeile' + (mark ? '.markiert' : ''), mark ? { 'data-mieter-ziel': '1' } : {}, label, zellen, h('td.zahl.summe', betrag(ausCent(z.summe), { leerBeiNull: true })), schnittZelle(z.monate.map(c => c.cent))));
     }
     body.push(h('tr.summe.art-' + g.gruppe.art, h('th', g.gruppe.summenText || 'Summe ' + g.gruppe.name), g.summen.map(c => h('td.zahl', betrag(ausCent(c)))), h('td.zahl.summe', betrag(ausCent(g.summe))), schnittZelle(g.summen)));
     // Zwischensumme nach jedem Block: Einnahmen zusammen, dann je Kostenblock (Darlehen Zins + Tilgung = ein Block)

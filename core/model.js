@@ -3,7 +3,7 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 4;
-export const APP_VERSION = '4.2.0 (Änderungspaket 1)';
+export const APP_VERSION = '4.3.0 (Menüleiste)';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
 export const ARTEN = {

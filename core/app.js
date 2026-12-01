@@ -101,7 +101,8 @@ class App {
     } }, themaText());
     root.append(
       h('header.kopf',
-        h('a.marke', { href: '#/' }, h('span.logo', '🏠'), h('span', 'Hausverwaltung')),
+        this.knopfListe = h('button.menue-knopf', { type: 'button', title: 'Menü', 'aria-label': 'Menü', onclick: () => this.zeigeMenueListe(this.knopfListe) }, '☰'),
+        h('a.marke', { href: '#/' }, h('span.logo', '🏠'), h('span.marke-text', 'Hausverwaltung')),
         this.nav,
         h('div.kopf-rechts', this.knopfRueck, this.knopfVor, this.status, this.knopfSichern, this.knopfThema, this.knopfModus),
       ),
@@ -110,6 +111,8 @@ class App {
     if (!document.getElementById('druckbereich')) document.body.appendChild(h('div#druckbereich'));
     this.baueMenue();
     this.zeigeModus();
+    // Leiste bei jeder Größenänderung neu einpassen
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.passeMenueAn()).observe(this.nav.parentElement);
   }
 
   // ---------- Einfache / volle Ansicht ----------
@@ -118,7 +121,7 @@ class App {
     document.body.classList.toggle('einfach', einfach);
     if (this.knopfModus) {
       this.knopfModus.hidden = !this.seiten.has('einfach') || !this.modulAktiv('einfach');
-      this.knopfModus.textContent = einfach ? '⚙ Volle Ansicht' : '◉ Einfache Ansicht';
+      this.knopfModus.replaceChildren(h('span.sym', einfach ? '⚙' : '◉'), h('span.txt', einfach ? ' Volle Ansicht' : ' Einfache Ansicht'));
       this.knopfModus.title = einfach ? 'In die volle Ansicht wechseln (PIN)' : 'Große, einfache Ansicht';
     }
   }
@@ -142,19 +145,63 @@ class App {
     ui.leere(this.nav);
     const eintraege = [...this.seiten.values()].filter(s => s.menue !== false && this.modulAktiv(s.modulId))
       .sort((a, b) => (a.reihenfolge ?? 50) - (b.reihenfolge ?? 50));
-    // Seiten mit menue: 'mehr' landen im Menü „Mehr“, damit die Leiste übersichtlich bleibt
-    const haupt = eintraege.filter(s => s.menue !== 'mehr'), mehr = eintraege.filter(s => s.menue === 'mehr');
-    for (const s of haupt) {
-      this.nav.appendChild(h('a', { href: '#/' + s.pfad, dataset: { pfad: s.pfad } }, s.symbol ? h('span.sym', s.symbol) : null, s.titel));
+    // Seiten mit menue: 'mehr' stehen immer im Menü „Mehr“; was nicht in die Leiste passt, rutscht ebenfalls dorthin
+    this.menueHaupt = eintraege.filter(s => s.menue !== 'mehr');
+    this.menueMehr = eintraege.filter(s => s.menue === 'mehr');
+    this.menueUeberlauf = [];
+    for (const s of this.menueHaupt) {
+      this.nav.appendChild(h('a', { href: '#/' + s.pfad, title: s.titel, dataset: { pfad: s.pfad } }, s.symbol ? h('span.sym', s.symbol) : null, h('span.txt', s.titel)));
     }
-    if (mehr.length) {
-      const knopf = h('a.mehr', { href: '#', dataset: { mehr: mehr.map(s => s.pfad).join('|') }, onclick: ev => {
-        ev.preventDefault();
-        const r = knopf.getBoundingClientRect();
-        ui.kontextmenue({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 4 }, mehr.map(s => ({ text: (s.symbol ? s.symbol + '  ' : '') + s.titel, fn: () => this.navigiere(s.pfad) })));
-      } }, h('span.sym', '⋯'), 'Mehr');
-      this.nav.appendChild(knopf);
-    }
+    const eintrag = s => ({ text: (s.symbol ? s.symbol + '  ' : '') + s.titel, fn: () => this.navigiere(s.pfad) });
+    this.knopfMehr = h('a.mehr', { href: '#', onclick: ev => {
+      ev.preventDefault();
+      const r = this.knopfMehr.getBoundingClientRect();
+      const liste = [...this.menueUeberlauf.map(eintrag), ...(this.menueUeberlauf.length && this.menueMehr.length ? ['-'] : []), ...this.menueMehr.map(eintrag)];
+      ui.kontextmenue({ preventDefault() {}, clientX: Math.min(r.left, innerWidth - 240), clientY: r.bottom + 6 }, liste);
+    } }, h('span.sym', '⋯'), h('span.txt', 'Mehr'));
+    this.nav.appendChild(this.knopfMehr);
+    this.passeMenueAn();
+  }
+
+  /** Leiste ohne Scrollbalken: Einträge, die nicht passen, wandern ins Menü „Mehr“ (von hinten) */
+  passeMenueAn() {
+    if (!this.nav || !this.menueHaupt) return;
+    const links = [...this.nav.querySelectorAll('a[data-pfad]')];
+    for (const a of links) a.hidden = false;
+    this.menueUeberlauf = [];
+    this.knopfMehr.hidden = false;
+    // 1. alles mit Text; 2. Kopf rechts knapper; 3. hintere Einträge ins Menü „Mehr“; 4. bei wenig Platz nur Symbole (Name als Tooltip)
+    const kopf = this.nav.parentElement;
+    const passt = () => this.nav.scrollWidth <= this.nav.clientWidth + 1 && kopf.scrollWidth <= kopf.clientWidth + 1;
+    kopf.classList.remove('knapp', 'kompakt');
+    if (!passt()) kopf.classList.add('knapp');
+    const ueberlauf = () => {
+      for (const a of links) a.hidden = false;
+      this.menueUeberlauf = [];
+      for (let i = links.length - 1; i >= 0 && this.nav.scrollWidth > this.nav.clientWidth + 1; i--) {
+        links[i].hidden = true;
+        this.menueUeberlauf.unshift(this.menueHaupt[i]);
+      }
+    };
+    ueberlauf();
+    // Mit Text lesbarer; erst wenn zu wenig Einträge mit Text passen, nur Symbole zeigen
+    if (links.length - this.menueUeberlauf.length < Math.min(7, links.length)) { kopf.classList.add('kompakt'); ueberlauf(); }
+    this.knopfMehr.hidden = !this.menueUeberlauf.length && !this.menueMehr.length;
+    this.knopfMehr.dataset.mehr = [...this.menueUeberlauf, ...this.menueMehr].map(s => s.pfad).join('|');
+    this.markiereMenue();
+  }
+
+  markiereMenue() {
+    const p = this.aktuellerPfad;
+    for (const a of this.nav.querySelectorAll('a')) a.classList.toggle('aktiv', a.classList.contains('mehr') ? (a.dataset.mehr || '').split('|').includes(p) : a.dataset.pfad === p);
+  }
+
+  /** ☰ auf kleinen Bildschirmen: alle Seiten als Liste */
+  zeigeMenueListe(anker) {
+    const r = anker.getBoundingClientRect();
+    const eintrag = s => ({ text: (s.symbol ? s.symbol + '  ' : '') + s.titel, fn: () => this.navigiere(s.pfad) });
+    ui.kontextmenue({ preventDefault() {}, clientX: Math.max(8, Math.min(r.left, innerWidth - 260)), clientY: r.bottom + 6 },
+      [...(this.menueHaupt || []).map(eintrag), ...(this.menueMehr?.length ? ['-', ...this.menueMehr.map(eintrag)] : [])]);
   }
 
   leseHash() {
@@ -186,7 +233,8 @@ class App {
     const scroll = scrollBehalten ? [scrollX, scrollY] : null;
     const fokusId = scrollBehalten ? document.activeElement?.dataset?.fokus : null;
     this.aktuell = seite;
-    for (const a of this.nav.querySelectorAll('a')) a.classList.toggle('aktiv', a.dataset.mehr ? a.dataset.mehr.split('|').includes(seite?.pfad) : a.dataset.pfad === seite?.pfad);
+    this.aktuellerPfad = seite?.pfad;
+    this.markiereMenue();
     ui.leere(this.main);
     if (!seite) { this.main.append(h('p', 'Keine Seite gefunden.')); return; }
     document.title = (seite.titel ? seite.titel + ' – ' : '') + 'Hausverwaltung';
@@ -295,9 +343,12 @@ class App {
     else if (s.ungesichert) { t = `${s.ungesichert} ungesicherte Änderung${s.ungesichert === 1 ? '' : 'en'}`; art = 'warn'; }
     else { t = s.letzteSicherung ? 'Gesichert ' + format.zeitstempel(s.letzteSicherung).split(', ')[1] : 'Gesichert'; art = 'ok'; }
     this.status.className = 'status ' + art;
-    this.status.textContent = t;
-    this.status.title = s.letzteSicherung ? 'Letzte Sicherung: ' + format.zeitstempel(s.letzteSicherung) : '';
-    this.knopfSichern.textContent = verbunden ? 'Jetzt sichern' : 'Mit Drive verbinden';
+    const kurz = text ? '…' : !verbunden ? (s.ungesichert ? `⚠ ${s.ungesichert} ungesichert` : '⚠ ohne Drive') : s.ungesichert ? `⚠ ${s.ungesichert}` : '✓ gesichert';
+    this.status.replaceChildren(h('span.lang', t), h('span.kurz', kurz));
+    this.status.title = t + (s.letzteSicherung ? '\nLetzte Sicherung: ' + format.zeitstempel(s.letzteSicherung) : '');
+    this.knopfSichern.replaceChildren(h('span.sym', verbunden ? '⤴' : '☁'), h('span.txt', verbunden ? ' Jetzt sichern' : ' Mit Drive verbinden'));
+    this.knopfSichern.title = verbunden ? 'Jetzt sichern' : 'Mit Drive verbinden';
+    this.passeMenueAn();
   }
 
   // ---------- Druck ----------
