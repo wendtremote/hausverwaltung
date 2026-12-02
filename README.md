@@ -127,6 +127,10 @@ Hausverwaltung/
   erkannt, der Name kommt bei Eingängen aus „Sender“, bei Ausgängen aus „Empfänger“, Hinweiszeilen der
   Bank ohne Betrag werden übersprungen. Darlehensraten mit „Tilgung … Zinsen …“ im Text werden genau
   so aufgeteilt, wie die Bank es angibt; das Darlehen wird an der Vertragsnummer („AZ …“) gefunden.
+  **Volksbank / VR-Bank:** feste Vorlage für den Export „Umsätze“ (Spalten „IBAN Auftragskonto“,
+  „Name Zahlungsbeteiligter“ …). „IBAN Auftragskonto“ ist das eigene Konto, das Gegenkonto kommt aus
+  „IBAN Zahlungsbeteiligter“. Datum ist der Buchungstag (nicht die Valuta). Die Zeile „Abschluss“ ist das
+  Kontoentgelt und wird normal übernommen; der Saldo der neuesten Zeile wird als Kontostand zum Abgleich gemerkt.
 - **Verrechnung** (unter „Mehr“)**:** Zahlt das Konto von Haus 1 etwas für Haus 2, schuldet Haus 2 den Betrag (Heimatbereich der
   Konten unter Einstellungen). Umbuchungen gleichen aus; „Ausgleichen …“ für Ausgleiche ohne Überweisung.
 - **Darlehen** (unter „Mehr“)**:** Die Darlehenszeilen der alten Tabelle werden erkannt („Alle anlegen“). Angezeigt werden Rate,

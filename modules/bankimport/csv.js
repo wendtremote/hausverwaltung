@@ -77,6 +77,14 @@ export const VORLAGEN = [
     passt: n => ['iban kontoinhaber', 'umsatzart', 'buchungstext', 'verwendungszweck'].every(x => n.includes(x)),
     spalten: { datum: 'buchungstag', valuta: 'wertstellung', text: 'umsatzart', details: 'buchungstext', betrag: 'betrag', eigeneIban: 'iban kontoinhaber', kategorie: 'kategorie', name2: 'sender', name: 'empfaenger', zweck: 'verwendungszweck' },
   },
+  {
+    // Volksbank / VR-Bank (Export „Umsätze“ im neuen Online-Banking): neueste Buchung oben, Saldo je Zeile.
+    // „IBAN Auftragskonto“ ist das eigene Konto, das Gegenkonto steht in „IBAN Zahlungsbeteiligter“.
+    // Die Zeile „Abschluss“ ist das Kontoentgelt und wird wie jeder andere Umsatz übernommen.
+    id: 'volksbank', name: 'Volksbank',
+    passt: n => ['iban auftragskonto', 'name zahlungsbeteiligter', 'iban zahlungsbeteiligter', 'verwendungszweck'].every(x => n.includes(x)),
+    spalten: { datum: 'buchungstag', valuta: 'valutadatum', name: 'name zahlungsbeteiligter', iban: 'iban zahlungsbeteiligter', text: 'buchungstext', zweck: 'verwendungszweck', betrag: 'betrag', saldo: 'saldo nach buchung', eigeneIban: 'iban auftragskonto', kategorie: 'kategorie' },
+  },
 ];
 
 /** Bank-Vorlage zur Kopfzeile: { id, name, spalten } oder null */
