@@ -54,7 +54,7 @@ export const googleHandler = {
         response_type: 'code',
         scope: SCOPES,
         access_type: 'offline',
-        prompt: 'consent',
+        prompt: 'select_account consent', // immer Kontoauswahl zeigen (Browser oft mit anderem Google-Konto angemeldet)
         include_granted_scopes: 'true',
         state,
       }).toString();
