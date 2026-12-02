@@ -135,3 +135,24 @@ test('Schon angelegtes Darlehen hat Vorrang vor den Zeilen', () => {
   const v = schlageVor(d, 'commerzbank', commerz('1111222233', '618,13', '74,22', -692.35));
   assert.equal(v.kostenartId, '_darlehen:dlA');
 });
+
+// Sparkassen-Export (CSV-CAMT): „EINZUG RATE/ANNUITAET“, Nummer im Zweck und in der IBAN des Darlehenskontos
+const SPK = '"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info";"Kategorie"\r\n'
+  + '"DE11111111111111111111";"30.11.26";"30.11.26";"EINZUG RATE/ANNUITAET";"Rechnung Darl.-Leistung 1212121212 Für 01.11.2026 - 30.11.2026 Tilgung 583,01 Zinsen 16,99 20261130-RL081-00012345678 ";"";"";"";"20261130-RL081-00012345678";"";"";"Musterkasse";"DE90356500001212121212";"WELADED1WES";"-600,00";"EUR";"Umsatz gebucht";""\r\n'
+  + '"DE11111111111111111111";"23.11.26";"23.11.26";"FOLGELASTSCHRIFT";"Abschlag Strom Lindenweg 3 ";"";"";"";"";"";"";"Musterwerke GmbH";"DE21500500000012345005";"";"-42,00";"EUR";"Umsatz gebucht";""\r\n';
+
+test('Sparkasse: Rate „Darl.-Leistung … Tilgung … Zinsen …“ wird grün, Straße im Darlehensnamen zieht keine anderen Zahlungen an', async () => {
+  const { leseKontoauszug } = await import('../modules/bankimport/csv.js');
+  const d = daten();
+  d.bereiche[1].beschreibung = 'Lindenweg 3';
+  d.kostenarten.find(k => k.id === 'z4').name = 'Darlehen 1212121212 Sparkasse Lindenweg Zinsen';
+  d.kostenarten.push(neueKostenart({ id: 'strom', name: 'Strom Musterwerke', bereichId: 'haus2', gruppeId: 'kosten' }));
+  const [rate, strom] = leseKontoauszug(SPK).umsaetze;
+  const v = schlageVor(d, 'sparkasse', rate);
+  assert.equal(v.farbe, 'gruen');
+  assert.equal(v.kostenartId, '_darlehen:neu:haus2:1212121212');
+  assert.deepEqual([v.aufteilung.zins, v.aufteilung.tilgung], [1699, 58301]);
+  assert.equal(schlageVor(d, 'sparkasse', strom).kostenartId, 'strom');
+  d.kostenarten = d.kostenarten.filter(k => k.id !== 'strom');
+  assert.notEqual(schlageVor(d, 'sparkasse', strom).kostenartId, 'z4');
+});

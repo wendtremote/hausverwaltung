@@ -145,7 +145,8 @@ function vorschlag(daten, kontoId, u, idx) {
   const textS = text + SYNONYME.filter(([re]) => re.test(text)).map(([, w]) => ' ' + w).join('');
   const hausImText = bereicheImText(daten, text);
   for (const k of daten.kostenarten) {
-    if (k.ausgeblendet) continue;
+    // Darlehenszeilen nur über die Darlehensnummer (4b), nicht über Wörter wie die Straße im Namen
+    if (k.ausgeblendet || k.gruppeId === 'darlehen_zins' || k.gruppeId === 'darlehen_tilgung') continue;
     const ws = woerter(k.name);
     const treffer = ws.filter(w => hatWort(textS, w));
     const n = treffer.length;
