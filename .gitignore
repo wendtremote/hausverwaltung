@@ -5,3 +5,8 @@
 hausverwaltung_*.json
 daten*.json
 .DS_Store
+
+# MCP-Worker
+mcp/node_modules/
+mcp/.wrangler/
+mcp/.dev.vars
