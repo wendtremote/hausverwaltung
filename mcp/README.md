@@ -1,11 +1,12 @@
-# Hausverwaltung MCP (nur lesen)
+# Hausverwaltung MCP
 
 Ein kleiner Dienst, über den Claude die Daten der Hausverwaltungs-App lesen kann: Buchungen, Monatsmatrix,
 Mietampel, Mieterkonten, offene Punkte, Jahresauswertung mit Steuerliste, Vermögen und interne Verrechnung.
 Er läuft als Cloudflare Worker (Gratis-Tarif) und liest die Datei `hausverwaltung-daten.json` aus dem
 Google-Drive-Ordner „Hausverwaltung“. Gerechnet wird mit demselben Code wie in der App (`core/`, `modules/*/rechnen.js`).
 
-**Er ändert nichts.** Alle Werkzeuge sind als „nur lesen“ gekennzeichnet. Schreiben kommt später und nur mit Bestätigung.
+**Ändern nur mit Vorschau und Bestätigung.** Die Lese-Werkzeuge ändern nichts. Zum Schreiben gibt es bisher zwei Änderungen
+(Buchung anlegen, „zu tun“ setzen), siehe [Schreibmodus](#schreibmodus).
 
 ## Sicherheit
 
@@ -61,6 +62,30 @@ Dann auf **Verbinden** klicken, mit dem Google-Konto der App anmelden und zustim
 | `vermoegen` | Konten, Forderungen, Restschulden zum Stichtag |
 | `verrechnung` | interne Verrechnung zwischen den Bereichen |
 | `kostenarten` | Liste der Kostenarten |
+| `buchung_anlegen_vorschau` | neue Buchung vorbereiten (schreibt nichts) |
+| `zu_tun_vorschau` | „zu tun“ an einer Buchung setzen oder abhaken – vorbereiten (schreibt nichts) |
+| `aenderung_bestaetigen` | eine gezeigte Vorschau speichern |
+
+## Schreibmodus
+
+Jede Änderung läuft in zwei Schritten:
+
+1. **Vorschau.** Ein `…_vorschau`-Werkzeug rechnet die Änderung mit dem Code der App aus (z. B. Aufteilung einer Mietzahlung
+   in Kaltmiete und Nebenkosten) und zeigt, was sich ändern würde: neue oder geänderte Buchungen, Monatssumme vorher/nachher,
+   Hinweise wie „gleiche Buchung gibt es schon“. In den Daten wird **nichts** geändert. Die Vorschau bekommt eine `vorschauId`
+   und gilt 15 Minuten (gemerkt in Cloudflare KV).
+2. **Bestätigen.** Erst nach deinem Ja ruft Claude `aenderung_bestaetigen` mit dieser Id auf. Claude fragt dafür außerdem
+   um Erlaubnis, weil das Werkzeug nicht als „nur lesen“ gekennzeichnet ist. Dann:
+   - Prüfung, dass das Google-Konto in `ERLAUBTE_EMAIL` steht und die Vorschau von diesem Konto stammt.
+   - **Sperre:** Hat sich die Datei seit der Vorschau geändert (Revision oder Änderungszeit in Drive), wird abgelehnt und nichts gespeichert.
+   - **Sicherung:** Der bisherige Stand wird als `Versionen/daten_JJJJ-MM-TT_HH-MM-SS.json` abgelegt, wie in der App
+     (Grund „Vor Änderung über Claude: …“). Wiederherstellen geht in der App unter Einstellungen → „Versionen anzeigen“.
+   - Speichern mit Revision + 1, Gerät „Claude (MCP)“, Eintrag im Änderungsverlauf „… (über Claude)“.
+   - Jede Vorschau gilt nur einmal.
+
+Die App merkt die neue Revision: Beim nächsten Öffnen lädt sie den neuen Stand. Hat sie gerade ungesicherte Änderungen,
+fragt sie beim Sichern wie gewohnt, welcher Stand gelten soll (nichts wird still überschrieben).
+Alte Versionen räumt weiterhin die App auf (Einstellung „Versionen im Verlauf behalten“).
 
 ## Entwicklung
 

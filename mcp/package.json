@@ -1,9 +1,9 @@
 {
   "name": "hausverwaltung-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "MCP-Zugang (nur lesen) zu den Hausverwaltungs-Daten in Google Drive, läuft als Cloudflare Worker",
+  "description": "MCP-Zugang (lesen, Schreiben mit Vorschau und Bestätigung) zu den Hausverwaltungs-Daten in Google Drive, läuft als Cloudflare Worker",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

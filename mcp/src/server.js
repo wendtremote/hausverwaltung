@@ -1,4 +1,4 @@
-// Meldet die Lese-Werkzeuge beim MCP-Server an. Alle Werkzeuge sind nur lesend (readOnlyHint).
+// Meldet die Lese-Werkzeuge beim MCP-Server an. Alle hier sind nur lesend (readOnlyHint); Schreiben: schreibwerkzeuge.js.
 import { z } from 'zod';
 import * as w from './werkzeuge.js';
 

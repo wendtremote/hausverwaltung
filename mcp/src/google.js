@@ -16,6 +16,12 @@ function seite(titel, text, status = 200) {
   return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
+/** Steht dieses Google-Konto in ERLAUBTE_EMAIL? (Anmeldung und jedes Schreiben) */
+export function emailErlaubt(erlaubteEmail, email) {
+  const liste = String(erlaubteEmail || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+  return !!email && liste.includes(String(email).toLowerCase());
+}
+
 function konfigFehlt(env) {
   return !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.ERLAUBTE_EMAIL;
 }
@@ -38,7 +44,7 @@ export const googleHandler = {
     const url = new URL(request.url);
 
     if (url.pathname === '/') {
-      return seite('Hausverwaltung MCP', 'Dieser Dienst verbindet Claude mit den Daten der Hausverwaltungs-App (nur lesen). In Claude als Connector mit der Adresse <code>' + url.origin + '/mcp</code> hinzufügen.');
+      return seite('Hausverwaltung MCP', 'Dieser Dienst verbindet Claude mit den Daten der Hausverwaltungs-App. Lesen jederzeit; Änderungen nur nach Vorschau und Bestätigung, mit Sicherung vorher. In Claude als Connector mit der Adresse <code>' + url.origin + '/mcp</code> hinzufügen.');
     }
 
     if (url.pathname === '/authorize') {
@@ -79,8 +85,7 @@ export const googleHandler = {
       const t = await r.json();
 
       const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${t.access_token}` } }).then(x => x.json());
-      const erlaubt = String(env.ERLAUBTE_EMAIL).toLowerCase().split(',').map(s => s.trim());
-      if (!info.email_verified || !erlaubt.includes(String(info.email).toLowerCase())) {
+      if (!info.email_verified || !emailErlaubt(env.ERLAUBTE_EMAIL, info.email)) {
         return seite('Kein Zugriff', 'Dieses Google-Konto ist für die Hausverwaltung nicht freigegeben. Bitte mit dem Konto anmelden, mit dem auch die App verbunden ist.', 403);
       }
       if (!t.refresh_token) return seite('Anmeldung unvollständig', 'Google hat kein Dauer-Token geliefert. Bitte unter myaccount.google.com → Sicherheit → Drittanbieter-Zugriff den Zugriff für „Hausverwaltung MCP“ entfernen und neu verbinden.', 400);
