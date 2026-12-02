@@ -1,8 +1,8 @@
 // Prüfliste des CSV-Imports: Vorschläge je Umsatz, Regeln, Übernahme als Buchungen.
 import { inCent } from '../../core/format.js';
 import { indexe, artVon, kontoWirkung } from '../../core/calc.js';
-import { neueBuchung, neueKostenart, neueRegel } from '../../core/model.js';
-import { darlehenVerlauf } from '../darlehen/rechnen.js';
+import { neueBuchung, neueKostenart, neueRegel, neuesDarlehen } from '../../core/model.js';
+import { darlehenVerlauf, darlehenVorschlaege } from '../darlehen/rechnen.js';
 import { BARGELD, bargeldKostenart, loeseKostenart, bargeldTeilen } from '../../core/bargeld.js';
 
 export const DOPPEL_TEXT = 'Betrag möglicherweise schon aufgenommen oder doppelt';
@@ -115,21 +115,8 @@ function vorschlag(daten, kontoId, u, idx) {
   const text = umsatzText(u);
   // 4b. Darlehensrate (eine Abbuchung = Zins + Tilgung): Vertragsnummer im Text, Aufteilung im Text oder Betrag = Rate
   if (cent < 0) {
-    const kandidaten = (daten.darlehen || []).filter(dl => !dl.erledigt && dl.zinsKostenartIds.length && dl.tilgungKostenartIds.length);
-    const mitNr = dl => !!dl.vertragsnummer && norm(dl.vertragsnummer).replace(/\s/g, '').length >= 5 && text.replace(/\s/g, '').includes(norm(dl.vertragsnummer).replace(/\s/g, ''));
-    for (const dl of [...kandidaten.filter(mitNr), ...kandidaten.filter(dl => !mitNr(dl))]) {
-      const nr = mitNr(dl);
-      const a = darlehenAufteilung(daten, dl, u, { geplant });
-      if (!nr && !a.rateTreffer && !a.planTreffer) continue;
-      const wie = a.ausText ? ' (laut Bank)' : a.geschaetzt ? ' (Aufteilung geschätzt)' : '';
-      return { farbe: 'gruen', grund: `Darlehensrate ${dl.name}: Zins ${(a.zins / 100).toFixed(2).replace('.', ',')} + Tilgung ${(a.tilgung / 100).toFixed(2).replace('.', ',')}${wie}`,
-        kostenartId: '_darlehen:' + dl.id, aufteilung: { zins: a.zins, tilgung: a.tilgung, zinsPlanId: a.zinsPlanId, tilgungPlanId: a.tilgungPlanId } };
-    }
-    const t = aufteilungAusText(u);
-    if (t && t.zins + t.tilgung === -cent) {
-      const az = /\b(?:az|vertrag|darlehen)\.?:?\s*(\d[\d ]{5,}\d)/i.exec(`${u.zweck} ${u.details || ''}`)?.[1]?.replace(/\s/g, '');
-      return { farbe: 'weiss', grund: `Darlehensrate${az ? ' ' + az : ''} (Zins ${(t.zins / 100).toFixed(2).replace('.', ',')} + Tilgung ${(t.tilgung / 100).toFixed(2).replace('.', ',')} laut Bank), aber kein passendes Darlehen – unter Darlehen anlegen${az ? ' mit Vertragsnummer ' + az : ''}` };
-    }
+    const v = darlehensVorschlag(daten, kontoId, u, geplant);
+    if (v) return v;
   }
   // 5. Mieter am Namen erkennen (nur Eingänge)
   if (cent > 0) {
@@ -173,12 +160,84 @@ function vorschlag(daten, kontoId, u, idx) {
   return { farbe: 'weiss', grund: '' };
 }
 
+const euroText = c => (c / 100).toFixed(2).replace('.', ',');
+const nurZiffern = s => norm(s).replace(/\s/g, '');
+const NEU = 'neu:';
+
+/**
+ * Darlehen, auf die eine Rate gebucht werden kann: angelegte Darlehen und – noch nicht angelegt – Zins-/Tilgungs-Kostenarten
+ * mit derselben Darlehensnummer (Name oder Feld Vertragsnummer). Diese bekommen die Id „neu:<bereich>:<nummer>“
+ * und werden beim Übernehmen unter Darlehen angelegt.
+ */
+export function darlehenKandidaten(daten) {
+  const angelegt = (daten.darlehen || []).filter(dl => !dl.erledigt && dl.zinsKostenartIds.length && dl.tilgungKostenartIds.length);
+  const neu = darlehenVorschlaege(daten).filter(v => v.zinsKostenartIds.length && v.tilgungKostenartIds.length)
+    .map(v => ({ ...neuesDarlehen({ ...v, id: NEU + v.bereichId + ':' + v.vertragsnummer }), neu: true }));
+  return [...angelegt, ...neu];
+}
+
+/** Darlehen zu einer Id aus der Prüfliste (angelegt oder „neu:…“) */
+export function findeDarlehen(daten, id) {
+  return (daten.darlehen || []).find(x => x.id === id) || (id.startsWith(NEU) ? darlehenKandidaten(daten).find(x => x.id === id) : null) || null;
+}
+
+/** Vorschlag für eine Darlehensrate oder null */
+function darlehensVorschlag(daten, kontoId, u, geplant) {
+  const cent = inCent(u.betrag);
+  // Nummer als eigene Ziffernfolge im Text (Leerzeichen dazwischen erlaubt, nicht Teil einer längeren Zahl wie einer Gläubiger-ID)
+  // oder als Ende der IBAN des Gegenkontos (Sparkasse: Darlehenskonto = IBAN)
+  const text = `${u.name} ${u.zweck} ${u.text} ${u.details || ''}`;
+  const iban = (u.iban || '').replace(/\s/g, '');
+  const kandidaten = darlehenKandidaten(daten);
+  const mitNr = dl => {
+    const nr = nurZiffern(dl.vertragsnummer);
+    if (nr.length < 5 || !/^\d+$/.test(nr)) return nr.length >= 5 && nurZiffern(text).includes(nr);
+    return new RegExp(`(?<![\\d])${nr.split('').join('\\s?')}(?![\\d])`).test(text) || (/^[A-Z]{2}\d{2}/.test(iban) && iban.endsWith(nr));
+  };
+  let treffer = kandidaten.filter(mitNr);
+  // Gleiche Nummer in mehreren Bereichen: der Bereich des Kontos entscheidet
+  if (treffer.length > 1) {
+    const heimat = daten.konten.find(k => k.id === kontoId)?.heimatBereichId;
+    const imBereich = treffer.filter(dl => dl.bereichId && dl.bereichId === heimat);
+    if (imBereich.length === 1) treffer = imBereich;
+  }
+  const t = aufteilungAusText(u);
+  const zeige = (dl, a, farbe, zusatz = '') => {
+    const wie = a.ausText ? ' (laut Bank)' : a.planTreffer ? ' (wie geplant)' : a.geschaetzt || !a.rateTreffer ? ' (Aufteilung geschätzt – bitte prüfen)' : '';
+    return { farbe, grund: `Darlehensrate ${dl.name}: Zins ${euroText(a.zins)} + Tilgung ${euroText(a.tilgung)}${wie}${dl.neu ? ' – wird unter Darlehen angelegt' : ''}${zusatz}`,
+      kostenartId: '_darlehen:' + dl.id, aufteilung: { zins: a.zins, tilgung: a.tilgung, zinsPlanId: a.zinsPlanId, tilgungPlanId: a.tilgungPlanId } };
+  };
+  if (treffer.length > 1) {
+    const a = darlehenAufteilung(daten, treffer[0], u, { geplant });
+    return zeige(treffer[0], a, 'gelb', ` – Nummer passt zu ${treffer.length} Darlehen, bitte wählen`);
+  }
+  if (treffer.length === 1) {
+    const dl = treffer[0];
+    const a = darlehenAufteilung(daten, dl, u, { geplant });
+    // sicher nur, wenn die Bank die Aufteilung nennt oder geplante Zins-/Tilgungsbuchungen genau passen
+    const sicher = a.ausText || a.planTreffer || (!dl.neu && a.rateTreffer && !a.geschaetzt);
+    const abweichung = t && !a.ausText ? ` – Zins ${euroText(t.zins)} + Tilgung ${euroText(t.tilgung)} laut Bank ergibt nicht den Betrag` : '';
+    return zeige(dl, a, sicher ? 'gruen' : 'gelb', abweichung);
+  }
+  // ohne Nummer: nur angelegte Darlehen, deren Rate oder geplante Buchungen genau passen
+  for (const dl of kandidaten.filter(x => !x.neu)) {
+    const a = darlehenAufteilung(daten, dl, u, { geplant });
+    if (a.rateTreffer || a.planTreffer) return zeige(dl, a, 'gruen');
+  }
+  if (t && t.zins + t.tilgung === -cent) {
+    const az = /\b(?:az|vertrag|darl(?:ehen)?\.?-?\s*leistung|darlehen)\.?:?\s*(\d[\d ]{5,}\d)/i.exec(`${u.zweck} ${u.details || ''}`)?.[1]?.replace(/\s/g, '');
+    return { farbe: 'weiss', grund: `Darlehensrate${az ? ' ' + az : ''} (Zins ${euroText(t.zins)} + Tilgung ${euroText(t.tilgung)} laut Bank), aber keine Zins-/Tilgungszeile mit dieser Nummer – unter Kostenarten oder Darlehen anlegen${az ? ' mit Vertragsnummer ' + az : ''}` };
+  }
+  return null;
+}
+
 /** Aufteilung, die die Bank in den Text schreibt, z. B. „Tilgung 618,13 Zinsen 74,22“ (Cent) oder null */
 export function aufteilungAusText(u) {
   const t = `${u.zweck || ''} ${u.details || ''}`;
   const z = '(\\d{1,3}(?:\\.\\d{3})*,\\d{2}|\\d+,\\d{2})';
-  const m1 = new RegExp(`tilgung:?\\s*${z}\\s*(?:eur\\s*)?,?\\s*zinsen:?\\s*${z}`, 'i').exec(t);
-  const m2 = !m1 && new RegExp(`zinsen:?\\s*${z}\\s*(?:eur\\s*)?,?\\s*tilgung:?\\s*${z}`, 'i').exec(t);
+  const tl = 'tilg(?:ung)?\\.?:?\\s*(?:eur\\s*)?', zs = 'zins(?:en)?\\.?:?\\s*(?:eur\\s*)?', zw = '\\s*(?:eur|€)?\\s*[,;/+]?\\s*(?:und\\s*)?';
+  const m1 = new RegExp(`${tl}${z}${zw}${zs}${z}`, 'i').exec(t);
+  const m2 = !m1 && new RegExp(`${zs}${z}${zw}${tl}${z}`, 'i').exec(t);
   const c = x => Math.round(+x.replace(/\./g, '').replace(',', '.') * 100);
   if (m1) return { tilgung: c(m1[1]), zins: c(m1[2]) };
   if (m2) return { zins: c(m2[1]), tilgung: c(m2[2]) };
@@ -243,6 +302,7 @@ export function uebernehmeZeilen(d, zeilen) {
   const idx = indexe(d);
   let neu = 0, bestaetigt = 0;
   const erledigt = new Set();
+  const neuAngelegt = new Map(); // „neu:…“ → in diesem Durchgang angelegtes Darlehen
   for (const { offen: u, wahl } of zeilen) {
     if (!wahl?.kostenartId) continue;
     const konto = d.konten.find(k => k.id === u.kontoId);
@@ -250,8 +310,18 @@ export function uebernehmeZeilen(d, zeilen) {
     const bankText = [u.name, u.zweck].filter(Boolean).join(' · ').slice(0, 300);
     const kommentar = ''; // Bank-Text steht in bankText (Tooltip), Kommentar bleibt für eigene Notizen frei
     if (wahl.kostenartId.startsWith('_darlehen:')) {
-      const dl = (d.darlehen || []).find(x => x.id === wahl.kostenartId.slice(10));
+      const dlId = wahl.kostenartId.slice(10);
+      let dl = neuAngelegt.get(dlId) || findeDarlehen(d, dlId);
       if (!dl) continue;
+      if (dl.neu) {
+        // Darlehen aus den Zins-/Tilgungszeilen anlegen, damit es in der Darlehensliste erscheint
+        const { neu: _, ...rest } = dl;
+        const bank = /commerzbank|sparkasse|volksbank/i.exec(u.name || '')?.[0] || dl.bank || '';
+        dl = { ...rest, id: neuesDarlehen().id, bank };
+        d.darlehen = d.darlehen || [];
+        d.darlehen.push(dl);
+        neuAngelegt.set(dlId, dl);
+      }
       const a = wahl.aufteilung || darlehenAufteilung(d, dl, u);
       for (const [teil, kId, planId] of [['zins', dl.zinsKostenartIds[0], a.zinsPlanId], ['tilgung', dl.tilgungKostenartIds[0], a.tilgungPlanId]]) {
         const cents = a[teil];

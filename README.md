@@ -127,6 +127,11 @@ Hausverwaltung/
   erkannt, der Name kommt bei Eingängen aus „Sender“, bei Ausgängen aus „Empfänger“, Hinweiszeilen der
   Bank ohne Betrag werden übersprungen. Darlehensraten mit „Tilgung … Zinsen …“ im Text werden genau
   so aufgeteilt, wie die Bank es angibt; das Darlehen wird an der Vertragsnummer („AZ …“) gefunden.
+  **Darlehensraten (alle Banken):** Die Darlehensnummer wird im Verwendungszweck („AZ …“, „Darl.-Leistung …“)
+  oder am Ende der IBAN des Darlehenskontos erkannt und mit der Vertragsnummer der Darlehen bzw. der Nummer
+  im Namen der Zins-/Tilgungszeilen verglichen. Ist das Darlehen noch nicht unter „Darlehen“ angelegt, wird
+  es beim Übernehmen aus diesen Zeilen angelegt. Grün nur, wenn die Bank die Aufteilung nennt und die Summe
+  stimmt (oder geplante Zins-/Tilgungsbuchungen genau passen); sonst gelb zum Prüfen.
   **Volksbank / VR-Bank:** feste Vorlage für den Export „Umsätze“ (Spalten „IBAN Auftragskonto“,
   „Name Zahlungsbeteiligter“ …). „IBAN Auftragskonto“ ist das eigene Konto, das Gegenkonto kommt aus
   „IBAN Zahlungsbeteiligter“. Datum ist der Buchungstag (nicht die Valuta). Die Zeile „Abschluss“ ist das
