@@ -1,0 +1,15 @@
+// Cloudflare-Worker für den MCP-Zugang. Geheimnisse (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ERLAUBTE_EMAIL)
+// werden im Cloudflare-Dashboard eingetragen, nicht hier.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hausverwaltung-mcp",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "kv_namespaces": [
+    // Ohne "id" legt wrangler den Speicher beim ersten Deploy selbst an.
+    { "binding": "OAUTH_KV" }
+  ],
+  "observability": { "enabled": true }
+}
