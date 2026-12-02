@@ -71,11 +71,16 @@ test('Commerzbank: Darlehensrate mit Tilgung/Zinsen laut Bank, richtiges Darlehe
   assert.equal(v.kostenartId, '_darlehen:dl1');
   assert.deepEqual([v.aufteilung.zins, v.aufteilung.tilgung], [7422, 121813]);
   assert.match(v.grund, /laut Bank/);
-  // ohne passendes Darlehen: Hinweis mit Vertragsnummer
+  // Darlehen nicht angelegt, aber Zins-/Tilgungszeilen mit der Nummer vorhanden: trotzdem erkannt
   d.darlehen = d.darlehen.filter(x => x.id !== 'dl1');
   const v2 = schlageVor(d, 'commerzbank', rate);
-  assert.equal(v2.farbe, 'weiss');
-  assert.match(v2.grund, /1234567890/);
+  assert.equal(v2.farbe, 'gruen');
+  assert.equal(v2.kostenartId, '_darlehen:neu:haus1:1234567890');
+  // auch keine Zeilen mit der Nummer: Hinweis mit Vertragsnummer
+  d.kostenarten = d.kostenarten.filter(k => !['kz', 'kt'].includes(k.id));
+  const v3 = schlageVor(d, 'commerzbank', rate);
+  assert.equal(v3.farbe, 'weiss');
+  assert.match(v3.grund, /1234567890/);
 });
 
 test('Commerzbank: Nebenkosten-Nachzahlung, Grundbesitzabgaben und Haus an der Straße', () => {

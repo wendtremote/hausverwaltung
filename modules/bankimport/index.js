@@ -6,7 +6,7 @@ import { betrag, ausCent, datum, heuteIso, parseBetrag, inCent } from '../../cor
 import { indexe, kontostand } from '../../core/calc.js';
 import { kostenartOptionen } from '../../core/widgets.js';
 import { dekodiere, leseKontoauszug, SPALTEN, signatur, umsatzSchluessel } from './csv.js';
-import { schlageVor, uebernehmeZeilen, regelVorschlag, regelText, darlehenAufteilung } from './zuordnung.js';
+import { schlageVor, uebernehmeZeilen, regelVorschlag, regelText, darlehenAufteilung, findeDarlehen, darlehenKandidaten } from './zuordnung.js';
 
 // Zustand der Seite (bleibt beim Neuzeichnen erhalten)
 const zustand = { datei: null, gewaehlt: new Set(), gesehen: new Set(), zeigeGebuchte: false, regelFrage: new Set() };
@@ -237,6 +237,7 @@ function pruefliste(el, ctx, zeilen) {
   });
   const alleGruenen = () => { for (const z of liste) if ((z.wahl.farbe === 'gruen' || z.wahl.farbe === 'gewaehlt') && !z.wahl.warnung) zustand.gewaehlt.add(z.u.schluessel); neuZeichnen(); };
 
+  const dlListe = darlehenKandidaten(store.daten);
   const alleSchluessel = liste.map(z => z.u.schluessel);
   const zeile = (z, i) => {
     const { u, wahl } = z;
@@ -248,13 +249,13 @@ function pruefliste(el, ctx, zeilen) {
       const wert = e.target.value;
       const nk = idx.kostenart.get(wert);
       let aufteilung = null;
-      if (wert.startsWith('_darlehen:')) { const dl = store.daten.darlehen.find(x => x.id === wert.slice(10)); if (dl) { const a = darlehenAufteilung(store.daten, dl, u); aufteilung = { zins: a.zins, tilgung: a.tilgung, zinsPlanId: a.zinsPlanId, tilgungPlanId: a.tilgungPlanId }; } }
+      if (wert.startsWith('_darlehen:')) { const dl = findeDarlehen(store.daten, wert.slice(10)); if (dl) { const a = darlehenAufteilung(store.daten, dl, u); aufteilung = { zins: a.zins, tilgung: a.tilgung, zinsPlanId: a.zinsPlanId, tilgungPlanId: a.tilgungPlanId }; } }
       setzeWahl(u.schluessel, wert ? { kostenartId: wert, planBuchungId: null, aufteilung, mieterId: nk?.mieterId || null, personId: nk?.personId || null, gegenKontoId: wert === '_umbuchung' ? wahl.gegenKontoId : null } : null);
       if (wert) { zustand.gewaehlt.add(u.schluessel); if (!wert.startsWith('_')) zustand.regelFrage.add(u.schluessel); }
     } }, [h('option', { value: '' }, '– zuordnen –'), h('option', { value: '_umbuchung', selected: wahl.kostenartId === '_umbuchung' }, '⇄ Umbuchung eigenes Konto'),
       u.betrag < 0 ? h('option', { value: BARGELD, selected: wahl.kostenartId === BARGELD }, '💶 Bargeld-Abhebung') : null,
       wahl.kostenartId === '_teile' ? h('option', { value: '_teile', selected: true }, `✂ aufgeteilt (${wahl.teile?.length || 0} Teile)`) : null,
-      store.daten.darlehen.length && u.betrag < 0 ? h('optgroup', { label: 'Darlehensrate (Zins + Tilgung)' }, store.daten.darlehen.filter(dl => !dl.erledigt).map(dl => h('option', { value: '_darlehen:' + dl.id, selected: wahl.kostenartId === '_darlehen:' + dl.id }, dl.name))) : null,
+      dlListe.length && u.betrag < 0 ? h('optgroup', { label: 'Darlehensrate (Zins + Tilgung)' }, dlListe.map(dl => h('option', { value: '_darlehen:' + dl.id, selected: wahl.kostenartId === '_darlehen:' + dl.id }, dl.name + (dl.neu ? ' (neu)' : '')))) : null,
       ...ohneLeer(kostenartOptionen(store, { wert: istSonder ? null : wahl.kostenartId }))]);
     if (!wahl.kostenartId) ka.value = '';
     else if (istSonder) ka.value = wahl.kostenartId;
