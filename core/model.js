@@ -3,7 +3,8 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 5;
-export const APP_VERSION = '4.6.0 (Umsätze einfügen)';
+export const APP_VERSION = '4.6.1 (Umsätze einfügen, Versionsanzeige)';
+export const APP_STAND = '05.12.2026';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
 export const ARTEN = {

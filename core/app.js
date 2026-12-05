@@ -106,6 +106,7 @@ class App {
         this.nav,
         h('div.kopf-rechts', this.knopfRueck, this.knopfVor, this.status, this.knopfSichern, this.knopfThema, this.knopfModus),
       ),
+      h('div.versionszeile', { title: 'Release-Stand der App' }, `Version ${model.APP_VERSION} · Stand ${model.APP_STAND}`),
       this.main = h('main#seite'),
     );
     if (!document.getElementById('druckbereich')) document.body.appendChild(h('div#druckbereich'));

@@ -669,3 +669,7 @@ table.matrix td.zelle.ablage { outline: 2px dashed var(--c5b9bd5); outline-offse
 .einfuegen-box { margin: .4rem 0 1rem; }
 .einfuegen-box summary { cursor: pointer; padding: .3rem 0; }
 textarea.einfuegen { width: 100%; box-sizing: border-box; font-family: inherit; font-size: .9rem; margin: .4rem 0; }
+/* Release-Stand klein unter der Kopfleiste */
+.versionszeile { font-size: .72rem; opacity: .55; text-align: right; margin: .15rem 1.1rem 0; }
+body.einfach .versionszeile { display: none; }
+@media print { .versionszeile { display: none; } }
