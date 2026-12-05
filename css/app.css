@@ -665,3 +665,7 @@ details.schnell[open] > summary { margin-bottom: .6rem; }
 table.matrix td.zelle[draggable="true"] { cursor: grab; }
 table.matrix td.zelle.gezogen { opacity: .45; }
 table.matrix td.zelle.ablage { outline: 2px dashed var(--c5b9bd5); outline-offset: -2px; background: var(--blau-hell); }
+/* Umsätze einfügen (Kontoauszüge) */
+.einfuegen-box { margin: .4rem 0 1rem; }
+.einfuegen-box summary { cursor: pointer; padding: .3rem 0; }
+textarea.einfuegen { width: 100%; box-sizing: border-box; font-family: inherit; font-size: .9rem; margin: .4rem 0; }

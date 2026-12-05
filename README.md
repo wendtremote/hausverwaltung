@@ -123,6 +123,12 @@ Hausverwaltung/
   Nach einer Zuordnung von Hand fragt „Regel merken?“. Nicht übernommene Zeilen bleiben stehen.
   Für die Erkennung von Umbuchungen die IBAN der Konten unter Einstellungen → Konten eintragen
   (wird beim ersten Auszug meist automatisch übernommen).
+  **Umsätze einfügen** (statt CSV): im Online-Banking die Umsatzliste markieren, kopieren und unter
+  „Oder: Umsätze kopieren und einfügen“ einfügen. Gelesen werden Tabellen (Zellen mit Tabulator) und Listen
+  mit Datumsüberschriften („Heute“, „Montag, 30. November 2026“). Das Konto wird selbst erkannt (IBAN,
+  Bankname, schon vorhandene Umsätze, „End-to-End-Ref.“ = Commerzbank). Schon vorhanden ist ein Umsatz mit
+  gleichem Konto, Datum und Betrag; gleiche Beträge am selben Tag zählen einzeln. Eine später eingelesene
+  CSV erkennt eingefügte Umsätze ebenso.
   **Commerzbank:** feste Vorlage. Das Konto wird an der eigenen IBAN (bzw. am Kontonamen „Commerzbank“)
   erkannt, der Name kommt bei Eingängen aus „Sender“, bei Ausgängen aus „Empfänger“, Hinweiszeilen der
   Bank ohne Betrag werden übersprungen. Darlehensraten mit „Tilgung … Zinsen …“ im Text werden genau

@@ -3,7 +3,7 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 5;
-export const APP_VERSION = '4.5.2 (Darlehensraten aus dem Kontoauszug)';
+export const APP_VERSION = '4.6.0 (Umsätze einfügen)';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
 export const ARTEN = {
