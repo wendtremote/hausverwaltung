@@ -103,3 +103,19 @@ test('Datenformat 6: Telefonbuch und Leerstand werden ergänzt', () => {
   const d = migriere({ schema: 'hausverwaltung', version: 5, buchungen: [], kostenarten: [], mieter: [{ id: 'm', name: 'A', bereichId: 'haus1' }] });
   assert.equal(d.version, DATEN_VERSION); assert.deepEqual(d.kontakte, []); assert.deepEqual(d.mieter[0].leerstand, []);
 });
+
+test('21: Telefonbuch-Import legt Doppelte zusammen und behält alle Nummern', async () => {
+  const { fuegeKontakteEin } = await import('../modules/telefonbuch/rechnen.js');
+  const { neuerKontakt } = await import('../core/model.js');
+  const k = [neuerKontakt({ name: 'Max Muster', mobil: '0171 1111111' })];
+  const zeilen = [['Name', 'Firma', 'Kategorie', 'Telefon', 'Mobil', 'Weitere', 'E-Mail', 'Notiz'],
+    ['Max Muster', '', '', '0201 222222', '0171 1111111', '', '', 'Handwerker'],
+    ['Nachbarin', '', 'Privat', '', '0170 3333333', '0176 4444444', '', ''],
+    ['Nachbarin', '', '', '', '0170 3333333', '', '', ''],
+    ['M. Muster (Firma)', '', '', '', '0171 111 1111', '0172 5555555', '', '']];
+  const r = fuegeKontakteEin(k, zeilen, neuerKontakt);
+  assert.deepEqual(r, { neu: 1, ergaenzt: 2, gleich: 1 });
+  assert.equal(k.length, 2);
+  assert.equal(k[0].telefon, '0201 222222'); assert.deepEqual(k[0].weitere, ['0172 5555555']);
+  assert.equal(k[1].mobil, '0170 3333333'); assert.deepEqual(k[1].weitere, ['0176 4444444']);
+});

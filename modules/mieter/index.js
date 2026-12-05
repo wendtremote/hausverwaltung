@@ -9,15 +9,17 @@ const STATUS_TEXT = { gruen: 'voll bezahlt', gelb: 'Teilzahlung', rot: 'nichts e
 
 function render(el, ctx, params) {
   const { store } = ctx;
-  const ansicht = params.ansicht === 'verwalten' ? 'verwalten' : 'ampel';
+  const ansicht = params.ansicht === 'verwalten' ? 'verwalten' : params.ansicht === 'konto' && store.mieter(params.id) ? 'konto' : 'ampel';
   const setze = p => { ctx.setzeParameter(p); ctx.app.zeigeSeite({ scrollBehalten: true }); };
   anhaengen(el,
     h('div.seitenkopf', h('h1', 'Mieter'),
       h('div.aktionen', h('div.tabs',
         h('button' + (ansicht === 'ampel' ? '.aktiv' : ''), { type: 'button', onclick: () => setze({ ansicht: '' }) }, 'Mietampel'),
-        h('button' + (ansicht === 'verwalten' ? '.aktiv' : ''), { type: 'button', onclick: () => setze({ ansicht: 'verwalten' }) }, 'Mieter & Verträge')))),
+        h('button' + (ansicht === 'verwalten' ? '.aktiv' : ''), { type: 'button', onclick: () => setze({ ansicht: 'verwalten', id: '' }) }, 'Mieter & Verträge'),
+        ansicht === 'konto' ? h('button.aktiv', { type: 'button' }, 'Mieterkonto') : null))),
   );
-  if (ansicht === 'verwalten') verwalten(el, ctx, params); else ampelSeite(el, ctx, params);
+  if (ansicht === 'konto') kontoSeite(el, ctx, params);
+  else if (ansicht === 'verwalten') verwalten(el, ctx, params); else ampelSeite(el, ctx, params);
 }
 
 // ---------------- Mietampel ----------------
@@ -55,7 +57,7 @@ export function ampelTabelle(ctx, mieterListe, jahr, heute, interaktiv) {
     const konto = mieterkonto(ctx.store.daten, m, { heute });
     const sollAkt = sollImMonat(m, (jahr === +heute.slice(0, 4) ? heute.slice(0, 7) : `${jahr}-12`));
     return h('tr',
-      h('th', interaktiv ? h('a', { href: `#/mieter?ansicht=verwalten&markiert=${m.id}` }, m.name) : m.name, m.einheit ? h('small.leise', ' ' + m.einheit) : null),
+      h('th', interaktiv ? h('a', { href: `#/mieter?ansicht=konto&id=${m.id}&jahr=${jahr}`, title: 'Mieterkonto öffnen' }, m.name) : m.name, m.einheit ? h('small.leise', ' ' + m.einheit) : null),
       h('td.zahl', sollAkt === null ? h('span.leise', '–') : betrag(ausCent(sollAkt))),
       am.map(z => {
         const td = h('td.ampel-zelle.' + z.status, { title: `${MONATE[+z.monat.slice(5) - 1]}: ${STATUS_TEXT[z.status]}${z.soll ? `\nSoll ${betrag(ausCent(z.soll))}` : ''}\nGezahlt ${betrag(ausCent(z.ist))}${z.ausGuthaben ? `\nAus Guthaben ${betrag(ausCent(z.ausGuthaben))}` : ''}${z.guthaben ? `\nGuthaben danach ${betrag(ausCent(z.guthaben))}` : ''}${z.zahlungen.length ? '\n' + z.zahlungen.map(b => `${datum(b.datum)} ${betrag(b.betrag)} ${b.kontoId === 'kasse' ? '(bar)' : ''}`).join('\n') : ''}`, tabindex: interaktiv ? 0 : null },
@@ -127,6 +129,62 @@ function sollAusZahlungen(ctx, liste) {
     }
   });
   meldung(n ? `Für ${n} Mieter wurde die Sollmiete aus den letzten Zahlungen übernommen. Bitte unter „Mieter & Verträge“ prüfen.` : 'Keine Zahlungen gefunden, aus denen sich ein Soll ableiten lässt.', { dauer: 7000, aktion: n ? { text: 'Rückgängig', fn: () => store.rueckgaengig() } : undefined });
+}
+
+// ---------------- Mieterkonto (alle Infos zu einem Mieter) ----------------
+function kontoSeite(el, ctx, params) {
+  const { store } = ctx;
+  const m = store.mieter(params.id);
+  const heute = heuteIso();
+  const jahr = +(params.jahr || heute.slice(0, 4));
+  const setze = p => { ctx.setzeParameter(p); ctx.app.zeigeSeite({ scrollBehalten: true }); };
+  const konto = mieterkonto(store.daten, m, { heute });
+  const sollJetzt = sollImMonat(m, heute.slice(0, 7));
+  const b = store.bereich(m.bereichId);
+  const vor = m.vorgaengerId && store.mieter(m.vorgaengerId), nach = m.nachfolgerId && store.mieter(m.nachfolgerId);
+  const kontakte = (store.daten.kontakte || []).filter(k => k.mieterId === m.id);
+  const zeile = (titel, ...inhalt) => h('tr', h('th', titel), h('td', ...inhalt));
+  const jahre = [...new Set([...store.jahre(), jahr])].sort();
+  const andere = store.daten.mieter.filter(x => x.bereichId === m.bereichId);
+  // Kontoauszug neueste zuerst, im gewählten Jahr
+  const zeilen = konto.zeilen.filter(z => z.monat.startsWith(String(jahr))).reverse();
+  const zahlungen = konto.zeilen.flatMap(z => z.zahlungen).filter(x => x.datum.startsWith(String(jahr))).reverse();
+  anhaengen(el,
+    h('div.filterleiste',
+      h('label.feld', h('span', 'Mieter'), h('select', { onchange: e => setze({ id: e.target.value }) }, optionen(andere.map(x => ({ wert: x.id, text: x.name + (x.einheit ? ' · ' + x.einheit : '') })), m.id))),
+      h('label.feld', h('span', 'Jahr'), h('select', { onchange: e => setze({ jahr: e.target.value }) }, optionen(jahre.map(j => ({ wert: j, text: j })), jahr))),
+      h('div.aktionen',
+        h('button', { type: 'button', onclick: () => ctx.navigiere('mieter', { ansicht: 'verwalten', markiert: m.id }) }, '✎ Vertrag bearbeiten'),
+        h('button', { type: 'button', onclick: () => ctx.navigiere('matrix', { bereich: m.bereichId, jahr, mieter: m.id }) }, '▦ In der Matrix'),
+        h('button', { type: 'button', onclick: () => ctx.navigiere('journal', { jahr: 'alle', mieterId: m.id }) }, '📒 Journal'),
+        h('button', { type: 'button', onclick: () => ctx.drucke('mieterkonto', { mieterId: m.id }) }, '🖨 Drucken'))),
+    h('div.konto-raster',
+      h('section.karte', h('h2', m.name, m.einheit ? h('small.leise', ' · ' + m.einheit) : null),
+        h('table.einfach.kopfdaten', h('tbody',
+          zeile('Objekt', [b?.name, b?.beschreibung].filter(Boolean).join(' · ')),
+          zeile('Mietvertrag', m.von ? `seit ${datum(m.von)}` : 'Beginn nicht hinterlegt', m.bis ? ` bis ${datum(m.bis)}` : ''),
+          zeile('Soll aktuell', sollJetzt === null ? h('span.gelb', 'nicht hinterlegt') : `${betrag(ausCent(sollJetzt))} € monatlich`,
+            m.nebenkosten != null ? h('span.leise', ` (kalt ${betrag(m.sollmiete || 0)} + NK ${betrag(m.nebenkosten)})`) : null),
+          (m.erhoehungen || []).length ? zeile('Mieterhöhungen', m.erhoehungen.map(e => `ab ${datum(e.ab)}: ${e.sollmiete != null ? betrag(e.sollmiete) : '–'}${e.nebenkosten != null ? ' + NK ' + betrag(e.nebenkosten) : ''}`).join(' · ')) : null,
+          (m.leerstand || []).length ? zeile('Leerstand', m.leerstand.map(l => `${l.von.split('-').reverse().join('/')}–${(l.bis || l.von).split('-').reverse().join('/')}`).join(', ')) : null,
+          vor ? zeile('Vormieter', h('a', { href: `#/mieter?ansicht=konto&id=${vor.id}` }, vor.name)) : null,
+          nach ? zeile('Nachfolger', h('a', { href: `#/mieter?ansicht=konto&id=${nach.id}` }, nach.name), nach.von ? ` ab ${datum(nach.von)}` : '') : null,
+          kontakte.map(k => zeile('Kontakt', [k.telefon && h('a', { href: 'tel:' + k.telefon.replace(/[^\d+]/g, '') }, '📞 ' + k.telefon), k.mobil && h('a', { href: 'tel:' + k.mobil.replace(/[^\d+]/g, '') }, ' 📱 ' + k.mobil), k.email && h('a', { href: 'mailto:' + k.email }, ' ✉ ' + k.email)].filter(Boolean), !k.telefon && !k.mobil && !k.email ? h('a', { href: '#/telefonbuch' }, 'im Telefonbuch ergänzen') : null)),
+          m.notiz ? zeile('Notiz', m.notiz) : null))),
+      h('section.karte.saldo-karte', h('h2', 'Saldo'),
+        h('div.gross-zahl' + (konto.saldo < 0 ? '.neg' : konto.saldo > 0 ? '.pos' : ''), betrag(ausCent(konto.saldo)) + ' €'),
+        h('p', konto.saldo < 0 ? 'Rückstand' : konto.saldo > 0 ? 'Guthaben' : 'Ausgeglichen'),
+        h('p.hilfe', 'Summe der Zahlungen minus Soll seit Vertragsbeginn bzw. erster Zahlung, bis heute.'))),
+    h('section.karte', h('h2', `Mietampel ${jahr}`), h('p.hilfe', 'Klick auf einen Monat: Zahlungen ansehen oder erfassen.'), h('div.tabelle-scroll', ampelTabelle(ctx, [m], jahr, heute, true))),
+    h('section.karte', h('h2', `Kontoauszug ${jahr}`),
+      zeilen.length ? h('div.tabelle-scroll', h('table.einfach', h('thead', h('tr', h('th', 'Monat'), h('th.zahl', 'Soll'), h('th', 'Zahlungen'), h('th.zahl', 'Gezahlt'), h('th.zahl', 'Saldo'))),
+        h('tbody', zeilen.map(z => h('tr', h('td', `${MONATE[+z.monat.slice(5) - 1]} ${z.monat.slice(0, 4)}`), h('td.zahl', betrag(ausCent(z.soll))),
+          h('td.klein', z.zahlungen.map(x => `${datum(x.datum)}: ${betrag(x.betrag)}${x.kontoId === 'kasse' ? ' bar' : ''}`).join(', ')),
+          h('td.zahl', betrag(ausCent(z.ist))), h('td.zahl' + (z.saldo < 0 ? '.neg' : z.saldo > 0 ? '.pos' : ''), betrag(ausCent(z.saldo)))))))) : h('p.leise', 'Keine Monate in diesem Jahr (vor Vertragsbeginn oder nach Ende).')),
+    h('section.karte', h('h2', `Zahlungen ${jahr} (${zahlungen.length})`),
+      zahlungen.length ? h('div.tabelle-scroll', h('table.einfach', h('thead', h('tr', h('th', 'Datum'), h('th', 'Konto'), h('th', 'Text'), h('th.zahl', 'Betrag'))),
+        h('tbody', zahlungen.map(x => h('tr', h('td', datum(x.datum)), h('td', store.konto(x.kontoId)?.name || '–'), h('td.klein', x.kommentar || x.bankText || ''), h('td.zahl.pos', betrag(x.betrag))))))) : h('p.leise', 'Keine Zahlungen in diesem Jahr.')),
+  );
 }
 
 // ---------------- Verwaltung ----------------

@@ -3,7 +3,7 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 6;
-export const APP_VERSION = '4.7.0 (Mieterwechsel, Leerstand, Telefonbuch, Vertragsnummern, Bargeld laut Bank)';
+export const APP_VERSION = '4.7.2 (Mieterkonto, Telefonbuch-Import)';
 export const APP_STAND = '05.12.2026';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
@@ -280,6 +280,7 @@ export function neuerKontakt(werte = {}) {
     kategorie: werte.kategorie ?? '',   // z. B. Mieter, Handwerker, Amt, Versorger, Bank, Privat
     telefon: werte.telefon ?? '',
     mobil: werte.mobil ?? '',
+    weitere: werte.weitere ?? [],     // weitere Nummern
     email: werte.email ?? '',
     adresse: werte.adresse ?? '',
     notiz: werte.notiz ?? '',
