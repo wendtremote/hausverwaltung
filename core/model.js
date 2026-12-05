@@ -3,7 +3,7 @@
 
 export const SCHEMA = 'hausverwaltung';
 export const DATEN_VERSION = 6;
-export const APP_VERSION = '4.7.0 (Mieterwechsel, Leerstand, Telefonbuch, Vertragsnummern, Bargeld laut Bank)';
+export const APP_VERSION = '4.7.1 (Mieterkonto aus der Monatsmatrix)';
 export const APP_STAND = '05.12.2026';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */

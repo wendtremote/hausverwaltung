@@ -65,8 +65,10 @@ export function tabelle(ctx, m, { bereichId, jahr, heute, interaktiv, mieterId =
       if (!interaktiv && z.monate.every(c => !c.anzahl)) continue; // Druck: leere Zeilen weglassen
       const k = z.kostenart;
       const offen = interaktiv && (store.daten.aufgaben || []).find(a => a.kostenartId === k.id && !a.erledigt);
-      const label = h('th.ka' + (k.ausgeblendet ? '.ausgeblendet' : ''), { title: [k.vertragsnummer && 'Vertrag: ' + k.vertragsnummer, k.notiz, offen && '⚑ ' + offen.text + (offen.frist ? ' (bis ' + offen.frist.split('-').reverse().join('.') + ')' : '')].filter(Boolean).join('\n') || null }, offen ? h('span.flagge', '⚑ ') : null, k.name);
+      const label = h('th.ka' + (k.ausgeblendet ? '.ausgeblendet' : ''), { title: [k.vertragsnummer && 'Vertrag: ' + k.vertragsnummer, k.notiz, offen && '⚑ ' + offen.text + (offen.frist ? ' (bis ' + offen.frist.split('-').reverse().join('.') + ')' : '')].filter(Boolean).join('\n') || null }, offen ? h('span.flagge', '⚑ ') : null,
+        interaktiv && k.mieterId && store.mieter(k.mieterId) ? h('a.mieter-link', { href: `#/mieter?ansicht=konto&id=${k.mieterId}&jahr=${jahr}`, title: 'Mieterkonto öffnen' }, k.name) : k.name);
       if (interaktiv) label.addEventListener('contextmenu', ev => kontextmenue(ev, [
+        ...(k.mieterId && store.mieter(k.mieterId) ? [{ text: 'Mieterkonto öffnen', fn: () => ctx.navigiere('mieter', { ansicht: 'konto', id: k.mieterId, jahr }) }] : []),
         { text: 'Kostenart bearbeiten', fn: () => ctx.navigiere('kostenarten', { bereich: k.bereichId, markiert: k.id }) },
         { text: 'Buchungen im Journal', fn: () => ctx.navigiere('journal', { jahr, kostenartId: k.id, bereichId: k.bereichId }) },
         ...(ctx.app.modulAktiv('offen') ? [{ text: 'Handlungsbedarf / offener Punkt …', fn: () => ctx.app.module.find(x => x.id === 'offen')?.aufgabeDialog(ctx, { kostenartId: k.id }) }] : []),
