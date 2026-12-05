@@ -19,4 +19,5 @@ export const MODULE = [
   '../modules/woche/index.js',
   '../modules/jahreswechsel/index.js',
   '../modules/belege/index.js',
+  '../modules/telefonbuch/index.js',
 ];

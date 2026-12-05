@@ -13,7 +13,12 @@
   <script src="config.js"></script>
 </head>
 <body>
-  <div id="app"><p style="padding:2rem">Lade Hausverwaltung …</p></div>
+  <div id="app"><div class="start-laden" style="max-width:22rem;margin:22vh auto 0;padding:0 1rem;text-align:center;font:15px system-ui,sans-serif;opacity:.85">
+    <div style="font-size:2rem">🏠</div>
+    <div style="margin:.4rem 0 .8rem">Hausverwaltung wird geladen …</div>
+    <div style="height:6px;border-radius:3px;background:rgba(127,127,127,.25);overflow:hidden"><div id="ladebalken" style="height:100%;width:8%;background:#3b82c4;border-radius:3px;transition:width .2s"></div></div>
+    <div id="ladetext" style="margin-top:.4rem;font-size:.8rem;opacity:.7">Start</div>
+  </div></div>
   <noscript>Bitte JavaScript aktivieren.</noscript>
   <script type="module" src="core/app.js"></script>
   <script>

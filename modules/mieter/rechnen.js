@@ -1,6 +1,6 @@
 // Berechnungen rund um Mieter: Soll je Monat, Zahlungen, Mietampel, Mieterkonto.
 import { inCent, heuteIso } from '../../core/format.js';
-import { neueKostenart } from '../../core/model.js';
+import { neueKostenart, neueId } from '../../core/model.js';
 
 const mk = (j, m) => `${j}-${String(m).padStart(2, '0')}`;
 
@@ -9,7 +9,34 @@ export function imVertrag(mieter, monat) {
   const anfang = monat + '-01', ende = monat + '-31';
   if (mieter.von && mieter.von > ende) return false;
   if (mieter.bis && mieter.bis < anfang) return false;
+  if (imLeerstand(mieter, monat)) return false;
   return true;
+}
+
+/** Leerstand im Monat (YYYY-MM)? mieter.leerstand = [{ von: 'YYYY-MM', bis: 'YYYY-MM' }] – keine Miete erwartet */
+export function imLeerstand(mieter, monat) {
+  return (mieter.leerstand || []).some(l => l.von && monat >= l.von && monat <= (l.bis || l.von));
+}
+
+/**
+ * Mieterwechsel: Vormieter endet am Tag vor dem Einzug (oder am angegebenen Auszug), Nachmieter mit derselben Einheit
+ * beginnt am Einzug. Legt Mietzeile (und NK-Zeile, wenn der Vormieter eine hat) direkt unter denen des Vormieters an.
+ * Liefert den neuen Mieter. Ändert d.
+ */
+export function mieterwechsel(d, vormieterId, { name, einzug, auszug = null, sollmiete = null, nebenkosten = null }) {
+  const alt = d.mieter.find(m => m.id === vormieterId);
+  if (!alt || !einzug) return null;
+  const tagVorher = new Date(new Date(einzug + 'T12:00:00').getTime() - 864e5).toISOString().slice(0, 10);
+  alt.bis = auszug && auszug < einzug ? auszug : tagVorher;
+  const neu = { id: neueId('m'), name: name || 'Nachmieter', bereichId: alt.bereichId, einheit: alt.einheit || '', notiz: '', von: einzug, bis: null,
+    sollmiete, nebenkosten, erhoehungen: [], leerstand: [], vorgaengerId: alt.id };
+  alt.nachfolgerId = neu.id;
+  d.mieter.push(neu);
+  for (const k of d.kostenarten.filter(x => x.mieterId === alt.id && (x.gruppeId === 'miete' || x.gruppeId === 'nebenkosten') && !x.ausgeblendet)) {
+    const kopie = neueKostenart({ name: neu.name, bereichId: k.bereichId, gruppeId: k.gruppeId, mieterId: neu.id, sort: (k.sort || 0) + 0.5 });
+    d.kostenarten.push(kopie);
+  }
+  return neu;
 }
 
 /** Soll-Teile in Cent für einen Monat: { miete, nk } (null = nicht hinterlegt); null, wenn außerhalb des Vertrags */
@@ -65,7 +92,7 @@ export function mietampel(daten, mieter, jahr, { heute = heuteIso() } = {}) {
     const faellig = monat <= heuteMonat;
     const guthabenVorher = guthaben;
     let status, ausGuthaben = 0;
-    if (!imVertrag(mieter, monat)) status = ist ? 'keinSoll' : 'keinVertrag';
+    if (!imVertrag(mieter, monat)) status = ist ? 'keinSoll' : imLeerstand(mieter, monat) ? 'leerstand' : 'keinVertrag';
     else if (soll === null) status = ist ? 'keinSoll' : (faellig ? 'keinSoll' : 'offen');
     else {
       const fehlt = Math.max(0, soll - ist);

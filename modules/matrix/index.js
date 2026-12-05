@@ -3,6 +3,7 @@ import { anhaengen, h, optionen, kontextmenue, popover, schliessePopover, dialog
 import { betrag, ausCent, MONATE, MONATE_KURZ, heuteIso, isoAus } from '../../core/format.js';
 import { matrix, buchungenMitBeleg } from '../../core/calc.js';
 import { verschiebeBuchungen } from '../../core/verschieben.js';
+import { nachUmbuchung } from '../bankimport/lernen.js';
 import { aendereBuchung, loescheBuchungen, legeBuchungAn, betragFeld, datumFeld, statusKnopf, kontoOptionen } from '../../core/widgets.js';
 
 let laufend = (() => { try { return localStorage.getItem('hv.matrix.laufend') === '1'; } catch { return false; } })();
@@ -180,8 +181,10 @@ async function verschiebeNach(ctx, ids, { k, jahr, monat }) {
   const vonMonat = Number(bs[0].datum.slice(5, 7));
   const beschreibung = bs.length === 1 ? `${betrag(bs[0].betrag)} €` : `${bs.length} Buchungen`;
   const label = `Buchung verschoben (${beschreibung}): ${von?.name || '?'} ${MONATE_KURZ[vonMonat - 1]} ${bs[0].datum.slice(0, 4)} → ${k.name} ${MONATE_KURZ[monat - 1]} ${jahr}`;
+  const umgebucht = bs.some(b => b.kostenartId !== k.id);
   const n = store.aendere(label, d => verschiebeBuchungen(d, bs.map(b => b.id), { kostenartId: k.id, jahr, monat }));
   if (n) meldung(`${n === 1 ? 'Buchung' : n + ' Buchungen'} verschoben nach ${k.name}, ${MONATE[monat - 1]} ${jahr}. Rückgängig mit Strg+Z.`, { art: 'ok', dauer: 4000 });
+  if (n && umgebucht) nachUmbuchung(store, bs.map(b => b.id));
 }
 
 function buchungenDerZelle(store, k, jahr, monat) {

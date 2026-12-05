@@ -44,7 +44,7 @@ function start(el, ctx) {
   if (ef.kacheln.mietstatus && app.modulAktiv('mieter')) {
     const monat = heute.slice(0, 7);
     const ms = store.daten.mieter.filter(m => imVertrag(m, monat));
-    const text = { gruen: 'bezahlt', gelb: 'teilweise bezahlt', rot: 'fehlt noch', offen: '–', keinSoll: 'kein Soll', keinVertrag: '–' };
+    const text = { gruen: 'bezahlt', gelb: 'teilweise bezahlt', rot: 'fehlt noch', offen: '–', keinSoll: 'kein Soll', keinVertrag: '–', leerstand: 'Leerstand' };
     kacheln.push(h('section.e-kachel',
       h('h2', `Mieten im ${MONATE[+monat.slice(5) - 1]}`),
       !ms.length ? h('p', 'Keine Mieter eingetragen.')

@@ -93,7 +93,7 @@ test('Prüfliste: geplante Zahlung wird erkannt und beim Übernehmen bezahlt', (
   const offen = { ...u, kontoId: 'sparkasse', schluessel: umsatzSchluessel('sparkasse', u) };
   d.bankOffen.push(offen);
   const r = uebernehmeZeilen(d, [{ offen, wahl: v }]);
-  assert.deepEqual(r, { neu: 0, bestaetigt: 1 });
+  assert.deepEqual(r, { neu: 0, bestaetigt: 1, nummern: 0 });
   assert.equal(plan.status, 'bezahlt'); assert.equal(plan.datum, '2026-03-04'); assert.equal(plan.kontoId, 'sparkasse');
   assert.equal(d.bankOffen.length, 0); assert.equal(d.bankErledigt.length, 1);
 });

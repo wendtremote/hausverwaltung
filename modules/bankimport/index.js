@@ -6,6 +6,7 @@ import { betrag, ausCent, datum, heuteIso, parseBetrag, inCent } from '../../cor
 import { indexe, kontostand } from '../../core/calc.js';
 import { kostenartOptionen } from '../../core/widgets.js';
 import { dekodiere, leseKontoauszug, SPALTEN, signatur, umsatzSchluessel } from './csv.js';
+import { leseEingefuegt, schonVorhanden, einfuegeSchluessel, erkenneKonto } from './einfuegen.js';
 import { schlageVor, uebernehmeZeilen, regelVorschlag, regelText, darlehenAufteilung, findeDarlehen, darlehenKandidaten } from './zuordnung.js';
 
 // Zustand der Seite (bleibt beim Neuzeichnen erhalten)
@@ -69,9 +70,27 @@ function einlesen(el, ctx) {
   ablage.addEventListener('dragover', e => { e.preventDefault(); ablage.classList.add('aktiv'); });
   ablage.addEventListener('dragleave', () => ablage.classList.remove('aktiv'));
   ablage.addEventListener('drop', e => { e.preventDefault(); ablage.classList.remove('aktiv'); const f = e.dataTransfer.files[0]; if (f) lies(f); });
+  // Umsätze aus der Umsatzliste des Online-Bankings kopieren und einfügen (statt CSV-Datei)
+  const feld = h('textarea.einfuegen', { rows: 6, placeholder: 'Im Online-Banking die Umsatzliste markieren (Strg+A oder mit der Maus), kopieren (Strg+C) und hier einfügen (Strg+V).', oninput: () => { knopf.disabled = !feld.value.trim(); } });
+  const liesText = text => {
+    zustand.einfuegenOffen = true;
+    const gelesen = leseEingefuegt(text);
+    const erkannt = erkenneKonto(store.daten, text, gelesen, konten);
+    if (erkannt) kontoSel.value = erkannt.kontoId;
+    const kontoId = kontoSel.value;
+    zustand.konto = kontoId;
+    zustand.datei = { eingefuegt: true, name: `Eingefügt ${new Date().toLocaleString('de-DE')}`, text, kontoId, kontoGrund: erkannt?.grund || null, ...gelesen, fehler: [], infoZeilen: 0 };
+    ctx.app.zeigeSeite({ scrollBehalten: true });
+  };
+  const knopf = h('button.primaer', { type: 'button', disabled: true, onclick: () => liesText(feld.value) }, 'Eingefügte Umsätze lesen');
+  feld.addEventListener('paste', () => setTimeout(() => { if (feld.value.trim()) liesText(feld.value); }, 0));
+  const einfuegen = h('details.einfuegen-box', { open: !!zustand.einfuegenOffen, ontoggle: e => { zustand.einfuegenOffen = e.target.open; } },
+    h('summary', h('strong', 'Oder: Umsätze kopieren und einfügen')),
+    h('p.hilfe', 'Die Bank wird möglichst selbst erkannt (an der IBAN, am Banknamen oder an schon vorhandenen Umsätzen). Schon vorhandene Umsätze (gleiches Konto, Datum und Betrag) werden übersprungen.'),
+    feld, h('div.aktionen', knopf));
   const karte = h('section.karte', h('h2', 'Auszug einlesen'),
     h('div.filterleiste', h('label.feld', h('span', 'Konto'), kontoSel)),
-    konten.length ? ablage : h('p', 'Bitte zuerst unter Einstellungen ein Bankkonto anlegen.'));
+    konten.length ? [ablage, einfuegen] : h('p', 'Bitte zuerst unter Einstellungen ein Bankkonto anlegen.'));
   if (zustand.datei) karte.append(vorschau(ctx));
   anhaengen(el, karte);
 }
@@ -79,6 +98,7 @@ function einlesen(el, ctx) {
 function vorschau(ctx) {
   const { store } = ctx;
   const f = zustand.datei;
+  if (f.eingefuegt) return vorschauEingefuegt(ctx);
   const neuLesen = () => {
     const r = leseKontoauszug(f.text, { trenner: f.trenner, kopfZeile: f.kopfZeile, spalten: f.spalten, signatur: signatur(f.kopf) });
     Object.assign(zustand.datei, { umsaetze: r.umsaetze, fehler: r.fehler, kopf: r.kopf, infoZeilen: r.infoZeilen, kontoIban: r.kontoIban });
@@ -117,20 +137,68 @@ function vorschau(ctx) {
   );
 }
 
+function vorschauEingefuegt(ctx) {
+  const { store } = ctx;
+  const f = zustand.datei;
+  const konten = bankKonten(store);
+  const da = schonVorhanden(store.daten, f.kontoId, f.umsaetze);
+  const nDa = da.filter(Boolean).length;
+  const kontoWahl = h('select', { onchange: e => { f.kontoId = e.target.value; f.kontoGrund = null; zustand.konto = f.kontoId; ctx.app.zeigeSeite({ scrollBehalten: true }); } },
+    optionen(konten.map(k => ({ wert: k.id, text: k.name })), f.kontoId));
+  return h('div.csv-vorschau',
+    h('h3', `Eingefügt: ${f.umsaetze.length} Umsätze erkannt`, nDa ? h('span.leise', ` · ${nDa} schon vorhanden`) : null,
+      f.vorlage ? h('span.leise', ` · Format ${f.vorlage.name}`) : null),
+    h('div.filterleiste', h('label.feld', h('span', 'Konto'), kontoWahl),
+      h('span.klein' + (f.kontoGrund ? '.ok' : '.gelb'), f.kontoGrund ? `✓ Konto ${kontoName(store, f.kontoId)} ${f.kontoGrund} erkannt` : 'Konto nicht sicher erkannt – bitte prüfen')),
+    f.umsaetze.length ? h('div.tabelle-scroll', h('table.einfach', h('thead', h('tr', h('th', 'Datum'), h('th', 'Name'), h('th', 'Verwendungszweck'), h('th.zahl', 'Betrag'), h('th', ''))),
+      h('tbody', f.umsaetze.map((u, i) => h('tr' + (da[i] ? '.leise' : ''), h('td', datum(u.datum)), h('td', u.name), h('td.klein', (u.zweck || u.text || '').slice(0, 80)),
+        h('td.zahl' + (u.betrag < 0 ? '.neg' : '.pos'), betrag(u.betrag)), h('td.klein', da[i] ? '✓ schon vorhanden' : 'neu')))))) :
+      h('p.rot', 'Keine Umsätze erkannt. Bitte die ganze Liste mit Datum und Betrag kopieren.'),
+    h('div.aktionen', { style: { marginTop: '.6rem' } },
+      h('button.primaer', { type: 'button', disabled: f.umsaetze.length === nDa, onclick: () => uebernimmDatei(ctx) }, `${f.umsaetze.length - nDa} neue in die Prüfliste übernehmen`),
+      h('button', { type: 'button', onclick: () => { zustand.datei = null; ctx.app.zeigeSeite({ scrollBehalten: true }); } }, 'Abbrechen')));
+}
+
+function uebernimmEingefuegt(ctx) {
+  const { store } = ctx;
+  const f = zustand.datei;
+  const kontoId = f.kontoId;
+  const da = schonVorhanden(store.daten, kontoId, f.umsaetze);
+  const zaehler = new Map();
+  const jetzt = new Date().toISOString();
+  const neu = [];
+  f.umsaetze.forEach((u, i) => {
+    if (da[i]) return;
+    const basis = einfuegeSchluessel(kontoId, u, 0);
+    const n = zaehler.get(basis) || 0; zaehler.set(basis, n + 1);
+    neu.push({ ...u, kontoId, schluessel: einfuegeSchluessel(kontoId, u, n), datei: f.name, eingelesenAm: jetzt, quelle: 'einfuegen', wahl: null });
+  });
+  store.aendere(`Umsätze eingefügt: ${neu.length}`, d => { d.bankOffen.push(...neu); });
+  for (const u of neu) zustand.gesehen.delete(u.schluessel);
+  zustand.datei = null;
+  meldung(`${neu.length} Umsätze in der Prüfliste${f.umsaetze.length - neu.length ? `, ${f.umsaetze.length - neu.length} schon vorhanden (übersprungen)` : ''}.`, { art: 'ok', dauer: 8000 });
+}
+
 function uebernimmDatei(ctx) {
   const { store } = ctx;
   const f = zustand.datei;
+  if (f.eingefuegt) return uebernimmEingefuegt(ctx);
   const kontoId = f.kontoId;
   const erledigt = new Set(store.daten.bankErledigt);
   const offen = new Set(store.daten.bankOffen.map(u => u.schluessel));
   const zaehler = new Map();
   const neu = [];
   let doppelt = 0;
+  // Früher eingefügte Umsätze (Schlüssel mit „~“, Text aus der Liste) zählen nach Konto + Datum + Betrag
+  const eingefuegt = new Map();
+  for (const s of [...erledigt, ...offen]) { const t = s.split('|'); if (t[0] === kontoId && t[3]?.startsWith('~')) { const k = t.slice(0, 3).join('|'); eingefuegt.set(k, (eingefuegt.get(k) || 0) + 1); } }
   for (const u of f.umsaetze) {
     const basis = umsatzSchluessel(kontoId, u, 0);
     const n = zaehler.get(basis) || 0; zaehler.set(basis, n + 1);
     const schluessel = umsatzSchluessel(kontoId, u, n);
     if (erledigt.has(schluessel) || offen.has(schluessel)) { doppelt++; continue; }
+    const kurz = `${kontoId}|${u.datum}|${Math.round(u.betrag * 100)}`;
+    if (eingefuegt.get(kurz) > 0) { eingefuegt.set(kurz, eingefuegt.get(kurz) - 1); doppelt++; continue; }
     neu.push({ ...u, kontoId, schluessel, datei: f.name, eingelesenAm: new Date().toISOString(), wahl: null });
   }
   // IBAN des eigenen Kontos aus dem Vorspann übernehmen, falls noch nicht eingetragen
@@ -186,7 +254,7 @@ function pruefliste(el, ctx, zeilen) {
     let r;
     store.aendere(`${auswahl.length} Umsätze übernommen`, d => { r = uebernehmeZeilen(d, auswahl.map(z => ({ offen: z.u, wahl: z.wahl }))); });
     for (const z of auswahl) zustand.gewaehlt.delete(z.u.schluessel);
-    meldung(`${r.neu} Buchungen angelegt${r.bestaetigt ? `, ${r.bestaetigt} geplante Zahlungen als bezahlt bestätigt` : ''}.${ohne ? ` ${ohne} Zeilen ohne Zuordnung bleiben offen.` : ''}`, { art: 'ok', aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
+    meldung(`${r.neu} Buchungen angelegt${r.bestaetigt ? `, ${r.bestaetigt} geplante Zahlungen als bezahlt bestätigt` : ''}${r.nummern ? `, ${r.nummern} Vertragsnummer${r.nummern > 1 ? 'n' : ''} bei der Kostenart hinterlegt` : ''}.${ohne ? ` ${ohne} Zeilen ohne Zuordnung bleiben offen.` : ''}`, { art: 'ok', aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
   };
   const ignoriere = async schluessel => {
     if (!await bestaetige(schluessel.length === 1 ? 'Diesen Umsatz ohne Buchung als erledigt markieren?' : `${schluessel.length} Umsätze ohne Buchung als erledigt markieren?`, { ja: 'Ja, erledigt' })) return;

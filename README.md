@@ -123,6 +123,19 @@ Hausverwaltung/
   Nach einer Zuordnung von Hand fragt „Regel merken?“. Nicht übernommene Zeilen bleiben stehen.
   Für die Erkennung von Umbuchungen die IBAN der Konten unter Einstellungen → Konten eintragen
   (wird beim ersten Auszug meist automatisch übernommen).
+  **Umsätze einfügen** (statt CSV): im Online-Banking die Umsatzliste markieren, kopieren und unter
+  „Oder: Umsätze kopieren und einfügen“ einfügen. Gelesen werden Tabellen (Zellen mit Tabulator) und Listen
+  mit Datumsüberschriften („Heute“, „Montag, 30. November 2026“). Das Konto wird selbst erkannt (IBAN,
+  Bankname, schon vorhandene Umsätze, „End-to-End-Ref.“ = Commerzbank). Schon vorhanden ist ein Umsatz mit
+  gleichem Konto, Datum und Betrag; gleiche Beträge am selben Tag zählen einzeln. Eine später eingelesene
+  CSV erkennt eingefügte Umsätze ebenso.
+  **Vertragsnummern:** Steht im Kontoauszug eine Vertrags-, Kunden- oder Versicherungsnummer (z. B. „Vertragskonto 123…“),
+  merkt die App sie sich beim Übernehmen bei der Kostenart (unter Kostenarten sichtbar, mit × entfernbar). Spätere Umsätze mit
+  dieser Nummer werden eindeutig zugeordnet (grün). **Bargeld an der Kasse:** Schreibt die Bank „Zahlung 86,20 EUR Auszahlung
+  200,00 EUR“ in den Text, wird automatisch in Barabhebung und Einkauf (Kostenart aus der Regel, aus früheren Aufteilungen
+  beim selben Händler oder „Lebensmittel“) aufgeteilt. **Nachträglich umbuchen:** Wird die Kostenart einer Buchung aus dem
+  Kontoauszug im Journal oder per Drag & Drop in der Matrix geändert, zeigen passende Regeln und Vertragsnummern auf die neue
+  Kostenart; gibt es keine Regel, bietet die App „📌 Regel merken“ an (📌 auch je Zeile im Journal).
   **Commerzbank:** feste Vorlage. Das Konto wird an der eigenen IBAN (bzw. am Kontonamen „Commerzbank“)
   erkannt, der Name kommt bei Eingängen aus „Sender“, bei Ausgängen aus „Empfänger“, Hinweiszeilen der
   Bank ohne Betrag werden übersprungen. Darlehensraten mit „Tilgung … Zinsen …“ im Text werden genau
@@ -202,3 +215,8 @@ docs/      MODUL_ENTWICKELN.md
 ```
 
 Siehe **docs/MODUL_ENTWICKELN.md** für neue Module und **docs/ANLEITUNG_GITHUB_PAGES.md** für die Veröffentlichung.
+
+**Neu in 4.7.0:** Mieterwechsel („⇄ Nachfolger eintragen“ unter Mieter & Verträge: Vormieter endet am Tag vor dem
+Einzug, Nachmieter bekommt eigene Zeilen direkt darunter), Leerstand von Monat bis Monat (Mietampel „L“ statt rot),
+Telefonbuch mit Suche (unter „Mehr“, Suche auch nach Teilen einer Nummer, „Mieter übernehmen“), Ladebalken beim Start,
+Versionsanzeige unter der Kopfleiste. Datenformat 6.

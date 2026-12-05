@@ -665,3 +665,29 @@ details.schnell[open] > summary { margin-bottom: .6rem; }
 table.matrix td.zelle[draggable="true"] { cursor: grab; }
 table.matrix td.zelle.gezogen { opacity: .45; }
 table.matrix td.zelle.ablage { outline: 2px dashed var(--c5b9bd5); outline-offset: -2px; background: var(--blau-hell); }
+/* Umsätze einfügen (Kontoauszüge) */
+.einfuegen-box { margin: .4rem 0 1rem; }
+.einfuegen-box summary { cursor: pointer; padding: .3rem 0; }
+textarea.einfuegen { width: 100%; box-sizing: border-box; font-family: inherit; font-size: .9rem; margin: .4rem 0; }
+/* Release-Stand klein unter der Kopfleiste */
+.versionszeile { font-size: .72rem; opacity: .55; text-align: right; margin: .15rem 1.1rem 0; }
+body.einfach .versionszeile { display: none; }
+@media print { .versionszeile { display: none; } }
+td.ampel-zelle.leerstand { background: var(--cf0f2f5); color: var(--c5b9bd5); font-size: .8rem; }
+.l-ampel.leerstand::before { background: var(--cf0f2f5); }
+.nummern { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .2rem; }
+.nummer { font-size: .72rem; background: var(--blau-hell); border-radius: 4px; padding: 0 .3rem; white-space: nowrap; }
+.nummer button.symbol { font-size: .72rem; padding: 0 .1rem; min-width: 0; }
+/* Telefonbuch */
+input.suche { min-width: 18rem; flex: 1; max-width: 32rem; font-size: 1rem; padding: .4rem .6rem; }
+.kontakte { display: grid; gap: .5rem; }
+.karte.kontakt { padding: .6rem .9rem; margin: 0; }
+.kontakt-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.kontakt-schnell { margin-left: auto; display: flex; flex-wrap: wrap; gap: .8rem; }
+.kontakt-schnell a { text-decoration: none; }
+.marke-klein { font-size: .72rem; background: var(--blau-hell); color: var(--blau); border-radius: 4px; padding: .05rem .4rem; }
+/* Ladebalken oben während Drive lädt */
+.lade-oben { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 9999; overflow: hidden; background: transparent; }
+.lade-oben::before { content: ''; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--blau, #3b82c4); animation: lade-oben 1.1s ease-in-out infinite; }
+@keyframes lade-oben { from { left: -35%; } to { left: 100%; } }
+@media print { .lade-oben { display: none; } }

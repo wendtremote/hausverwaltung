@@ -33,7 +33,9 @@ function render(el, ctx, params) {
         h('td.griff', { title: 'Ziehen zum Sortieren' }, '⠿'),
         h('td', h('input.name', { type: 'text', value: k.name, 'data-fokus': k.id + ':name', onchange: e => e.target.value.trim() && aendere(k.id, { name: e.target.value.trim() }, 'Kostenart umbenannt') })),
         h('td', h('select', { 'data-fokus': k.id + ':gruppe', onchange: e => aendere(k.id, { gruppeId: e.target.value }, 'Gruppe geändert') }, optionen(store.gruppenSortiert().map(x => ({ wert: x.id, text: x.name })), k.gruppeId))),
-        h('td', h('input', { type: 'text', value: k.vertragsnummer || '', placeholder: '–', size: 12, 'data-fokus': k.id + ':vnr', onchange: e => aendere(k.id, { vertragsnummer: e.target.value }) })),
+        h('td', h('input', { type: 'text', value: k.vertragsnummer || '', placeholder: '–', size: 12, 'data-fokus': k.id + ':vnr', title: 'Mehrere Nummern mit Komma trennen. Kommt eine Nummer im Kontoauszug vor, wird der Umsatz dieser Kostenart zugeordnet.', onchange: e => aendere(k.id, { vertragsnummer: e.target.value }) }),
+          (k.bankNummern || []).length ? h('div.nummern', { title: 'Aus dem Kontoauszug gelernt' }, k.bankNummern.map(nr => h('span.nummer', nr,
+            h('button.symbol', { type: 'button', title: 'Nummer entfernen', onclick: () => aendere(k.id, { bankNummern: k.bankNummern.filter(x => x !== nr) }, 'Vertragsnummer entfernt') }, '×')))) : null),
         h('td', h('select', { 'data-fokus': k.id + ':rh', onchange: e => aendere(k.id, { rhythmus: e.target.value }) }, optionen(Object.entries(RHYTHMEN).map(([w, t]) => ({ wert: w, text: t })), k.rhythmus))),
         h('td', h('input.betrag', { type: 'text', value: k.standardbetrag != null ? betrag(k.standardbetrag) : '', placeholder: '–', size: 9, 'data-fokus': k.id + ':std', onchange: e => { const v = e.target.value.trim() ? parseBetrag(e.target.value) : null; if (e.target.value.trim() && v === null) return meldung('Ungültiger Betrag', { art: 'fehler' }); aendere(k.id, { standardbetrag: v }); } })),
         h('td', g.art === 'forderung'
