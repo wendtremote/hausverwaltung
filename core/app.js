@@ -36,8 +36,15 @@ class App {
   }
 
   async start() {
+    const ladestand = (anteil, text) => {
+      const b = document.getElementById('ladebalken'), t = document.getElementById('ladetext');
+      if (b) b.style.width = Math.round(8 + anteil * 92) + '%';
+      if (t && text) t.textContent = text;
+    };
+    ladestand(0, 'Daten auf diesem Gerät …');
     this.store.ladeLokal();
-    for (const pfad of MODULE) {
+    for (const [i, pfad] of MODULE.entries()) {
+      ladestand(i / MODULE.length, 'Bausteine laden …');
       try {
         const m = (await import(pfad)).default;
         this.registriere(m);
@@ -65,7 +72,12 @@ class App {
     });
     this.zeigeSeite();
     this.zeigeStatus();
-    if (this.sync.verbunden) this.verbindeDrive({ stumm: true });
+    if (this.sync.verbunden) {
+      // dünner Ladebalken oben, solange der Stand aus Google Drive geholt wird
+      const balken = h('div.lade-oben', { title: 'Lade aus Google Drive …' });
+      document.body.appendChild(balken);
+      Promise.resolve(this.verbindeDrive({ stumm: true })).finally(() => balken.remove());
+    }
   }
 
   registriere(m) {

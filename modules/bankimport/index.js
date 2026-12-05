@@ -254,7 +254,7 @@ function pruefliste(el, ctx, zeilen) {
     let r;
     store.aendere(`${auswahl.length} Umsätze übernommen`, d => { r = uebernehmeZeilen(d, auswahl.map(z => ({ offen: z.u, wahl: z.wahl }))); });
     for (const z of auswahl) zustand.gewaehlt.delete(z.u.schluessel);
-    meldung(`${r.neu} Buchungen angelegt${r.bestaetigt ? `, ${r.bestaetigt} geplante Zahlungen als bezahlt bestätigt` : ''}.${ohne ? ` ${ohne} Zeilen ohne Zuordnung bleiben offen.` : ''}`, { art: 'ok', aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
+    meldung(`${r.neu} Buchungen angelegt${r.bestaetigt ? `, ${r.bestaetigt} geplante Zahlungen als bezahlt bestätigt` : ''}${r.nummern ? `, ${r.nummern} Vertragsnummer${r.nummern > 1 ? 'n' : ''} bei der Kostenart hinterlegt` : ''}.${ohne ? ` ${ohne} Zeilen ohne Zuordnung bleiben offen.` : ''}`, { art: 'ok', aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
   };
   const ignoriere = async schluessel => {
     if (!await bestaetige(schluessel.length === 1 ? 'Diesen Umsatz ohne Buchung als erledigt markieren?' : `${schluessel.length} Umsätze ohne Buchung als erledigt markieren?`, { ja: 'Ja, erledigt' })) return;

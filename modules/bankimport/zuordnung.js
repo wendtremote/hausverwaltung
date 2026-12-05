@@ -46,7 +46,103 @@ export function regelPasst(r, u, kontoId) {
   const such = norm(r.enthaelt);
   if (!such) return false;
   const feld = r.feld === 'name' ? norm(u.name) : r.feld === 'zweck' ? norm(u.zweck) : r.feld === 'iban' ? norm(u.iban) : umsatzText(u) + ' ' + norm(u.iban);
-  return feld.includes(such);
+  if (feld.includes(such)) return true;
+  // Filial- oder Terminalnummern („0652 EDEKA …“) gehören nicht zur Regel: ohne kurze Zahlen noch einmal vergleichen
+  if (r.feld === 'iban') return false;
+  const ohneNr = such.split(' ').filter(w => !/^\d{1,5}$/.test(w)).join(' ');
+  return ohneNr !== such && ohneNr.length >= 3 && feld.includes(ohneNr);
+}
+
+/**
+ * Aufteilung Einkauf + Bargeld, die die Bank in den Text schreibt (Bargeld an der Kasse),
+ * z. B. Volksbank „Zahlung 86,20 EUR Auszahlung 200,00 EUR“. Ergebnis in Cent { einkauf, bar } oder null.
+ */
+export function bargeldAusText(u) {
+  const t = `${u.name || ''} ${u.zweck || ''} ${u.details || ''}`.replace(/\s+/g, ' ');
+  const z = '(\\d{1,3}(?:\\.\\d{3})*,\\d{2}|\\d+,\\d{2})';
+  const ein = '(?:zahlung|einkauf|umsatz|warenwert)', bar = '(?:auszahlung|bargeld|bargeldauszahlung|cashback|barauszahlung)';
+  const c = x => Math.round(+x.replace(/\./g, '').replace(',', '.') * 100);
+  let m = new RegExp(`(?<![a-z])${ein}:?\\s*${z}\\s*(?:eur|€)?[\\s,;/+]*(?:und\\s*)?${bar}:?\\s*${z}`, 'i').exec(t);
+  if (m) return { einkauf: c(m[1]), bar: c(m[2]) };
+  m = new RegExp(`${bar}:?\\s*${z}\\s*(?:eur|€)?[\\s,;/+]*(?:und\\s*)?(?<![a-z])${ein}:?\\s*${z}`, 'i').exec(t);
+  if (m) return { bar: c(m[1]), einkauf: c(m[2]) };
+  return null;
+}
+
+// ---------------- Vertragsnummern (Versorger, Versicherungen …) ----------------
+const NR_LABEL = '(?:vertrags?[ .-]?(?:konto)?[ .-]?(?:nummer|nr\\.?)?|vk[ .-]?(?:nr\\.?)?|kunden[ .-]?(?:nummer|nr\\.?|konto)|kd[ .-]?nr\\.?|kdnr\\.?|versicherungs[ .-]?(?:schein)?[ .-]?(?:nummer|nr\\.?)|vers[ .-]?nr\\.?|policen?[ .-]?(?:nummer|nr\\.?)|abnahmestelle|zaehlpunkt|z(?:ä|ae)hlernummer|buchungszeichen|kassenzeichen|objekt[ .-]?(?:nummer|nr\\.?))';
+const NR_RE = new RegExp(`(?<![a-z])${NR_LABEL}\\s*[:.#]?\\s*([A-Z0-9][A-Z0-9/-]{3,24})`, 'gi');
+const GRUPPEN_OHNE_NR = new Set(['darlehen_zins', 'darlehen_tilgung', 'umbuchung', 'miete']);
+const nurNr = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Vertrags-, Kunden- oder Versicherungsnummern aus dem Bank-Text (mindestens 5 Ziffern, keine IBAN) */
+export function vertragsnummernAusText(u) {
+  const t = `${u.name || ''} ${u.zweck || ''} ${u.details || ''}`.replace(/\s+/g, ' ');
+  const aus = new Set();
+  for (const m of t.matchAll(NR_RE)) {
+    const nr = m[1].replace(/[/-]+$/, '');
+    if ((nr.match(/\d/g) || []).length < 5) continue;
+    if (/^[A-Z]{2}\d{2}[A-Z0-9]{11,}$/i.test(nr)) continue; // IBAN
+    aus.add(nr.toUpperCase());
+  }
+  return [...aus];
+}
+
+/** Hinterlegte Nummern einer Kostenart (Feld Vertragsnummer und beim Einlesen gelernte Nummern) */
+export function nummernVon(k) {
+  return [...new Set([...(k.bankNummern || []), ...(k.vertragsnummer && !GRUPPEN_OHNE_NR.has(k.gruppeId) ? String(k.vertragsnummer).split(/[,;]\s*/) : [])].map(nurNr).filter(n => n.length >= 5))];
+}
+
+/** Kommt die Nummer im Text als eigene Zeichenfolge vor (nicht Teil einer längeren Zahl)? */
+function nummerImText(nr, text) {
+  const roh = String(text || '').toUpperCase();
+  const muster = nr.split('').map(c => c.replace(/[^A-Z0-9]/g, '')).join('[\\s./-]?');
+  return new RegExp(`(?<![A-Z0-9])${muster}(?![0-9])`).test(roh);
+}
+
+/** Kostenarten, deren hinterlegte Nummer im Umsatz vorkommt; bei mehreren entscheidet der Bereich des Kontos */
+export function kostenartenMitNummer(daten, kontoId, u) {
+  const text = `${u.name || ''} ${u.zweck || ''} ${u.details || ''}`;
+  let treffer = [];
+  for (const k of daten.kostenarten) {
+    if (k.ausgeblendet || GRUPPEN_OHNE_NR.has(k.gruppeId)) continue;
+    const nr = nummernVon(k).find(n => nummerImText(n, text));
+    if (nr) treffer.push({ k, nr });
+  }
+  if (treffer.length > 1) {
+    const heimat = daten.konten.find(k => k.id === kontoId)?.heimatBereichId;
+    const imBereich = treffer.filter(t => t.k.bereichId === heimat);
+    if (imBereich.length === 1) treffer = imBereich;
+    else { const laengste = Math.max(...treffer.map(t => t.nr.length)); treffer = treffer.filter(t => t.nr.length === laengste); }
+  }
+  return treffer;
+}
+
+/** Nummern aus dem Umsatz bei der Kostenart hinterlegen (bei anderen Kostenarten entfernt: die neue Zuordnung gilt). Liefert die Anzahl neuer Nummern. */
+export function lerneNummern(d, k, u) {
+  if (!k || GRUPPEN_OHNE_NR.has(k.gruppeId)) return 0;
+  let n = 0;
+  for (const nr of vertragsnummernAusText(u)) {
+    const kurz = nurNr(nr);
+    for (const x of d.kostenarten) if (x.id !== k.id && x.bankNummern?.length) x.bankNummern = x.bankNummern.filter(y => nurNr(y) !== kurz);
+    if (nummernVon(k).includes(kurz)) continue;
+    k.bankNummern = [...(k.bankNummern || []), nr];
+    n++;
+  }
+  return n;
+}
+
+/** Kostenart für den Einkaufsteil: aus der Regel, aus früheren Aufteilungen beim selben Händler, sonst „Lebensmittel“ */
+function einkaufKostenart(daten, u, regel, idx) {
+  if (regel && idx.kostenart.has(regel.kostenartId)) return regel.kostenartId;
+  const bargeld = k => !k || k.bargeld || /bar ?(geld)?-? ?abheb|bargeld/i.test(k.name);
+  const haendler = woerter(u.name)[0];
+  if (haendler) {
+    const b = [...daten.buchungen].reverse().find(b => b.teilNr && b.bankName && norm(b.bankName).includes(haendler) && !bargeld(idx.kostenart.get(b.kostenartId)));
+    if (b) return b.kostenartId;
+  }
+  const k = daten.kostenarten.find(k => k.bereichId === 'privat' && !k.ausgeblendet && /lebensmittel/i.test(k.name));
+  return k?.id || null;
 }
 
 /** Wirkung (Cent, + = Geld kommt) einer Buchung, die aus dem Umsatz entstehen würde, passt zum Vorzeichen? */
@@ -92,6 +188,23 @@ function vorschlag(daten, kontoId, u, idx) {
   // 3. Regel
   const regeln = [...(daten.regeln || [])].sort((a, b) => (b.kontoId ? 1 : 0) - (a.kontoId ? 1 : 0) || b.enthaelt.length - a.enthaelt.length);
   const regel = regeln.find(r => regelPasst(r, u, kontoId) && idx.kostenart.has(r.kostenartId));
+  // 2b. Vertrags-/Kundennummer, die bei einer Kostenart hinterlegt ist: eindeutig
+  const mitNr = kostenartenMitNummer(daten, kontoId, u);
+  if (mitNr.length === 1) {
+    const k = mitNr[0].k;
+    const plan = daten.buchungen.filter(b => b.status === 'geplant' && b.kostenartId === k.id && (!b.kontoId || b.kontoId === kontoId) && tage(b.datum, u.datum) <= 12).sort((a, b) => tage(a.datum, u.datum) - tage(b.datum, u.datum))[0];
+    return { farbe: 'gruen', grund: `Vertragsnummer ${mitNr[0].nr} → ${k.name}`, kostenartId: k.id, mieterId: k.mieterId || null, personId: k.personId || null, planBuchungId: plan?.id || null, nummer: mitNr[0].nr };
+  }
+  // 3a. Bargeld an der Kasse: Aufteilung laut Bank (geht jeder Rundungsregel vor)
+  const barText = cent < 0 ? bargeldAusText(u) : null;
+  if (barText && barText.bar > 0 && barText.einkauf > 0 && barText.bar + barText.einkauf === -cent) {
+    const bk = bargeldKostenart(daten);
+    const ek = einkaufKostenart(daten, u, regel, idx);
+    const g = `Bargeld ${(barText.bar / 100).toFixed(2).replace('.', ',')} + Einkauf ${(barText.einkauf / 100).toFixed(2).replace('.', ',')} laut Bank`;
+    if (ek) return { farbe: 'gruen', grund: g + ` → ${idx.kostenart.get(ek)?.name || 'Einkauf'}`, kostenartId: '_teile', regelId: regel?.id || null,
+      teile: [{ kostenartId: bk?.id || BARGELD, cent: barText.bar }, { kostenartId: ek, cent: barText.einkauf }] };
+    return { farbe: 'gelb', grund: g + ' – Kostenart für den Einkauf fehlt (bitte „✂ Aufteilen“)', frage: true };
+  }
   // 4. Passende geplante Zahlung
   const geplant = daten.buchungen.filter(b => b.status === 'geplant' && (!b.kontoId || b.kontoId === kontoId) && tage(b.datum, u.datum) <= 12);
   const passtPlan = b => betragFuerArt(artVon(b, idx), cent) === inCent(b.betrag);
@@ -277,7 +390,8 @@ export function regelText(r, idx) {
 /** Regelvorschlag aus einem Umsatz: markantester Teil des Namens */
 export function regelVorschlag(u, wahl, kontoId) {
   const name = (u.name || '').trim();
-  let enthaelt = name.split(/\s+/).filter(w => w.length >= 3 && !/^(gmbh|ag|kg|co|und|der|die|das|e\.?v\.?)$/i.test(w)).slice(0, 2).join(' ');
+  // ohne Filial- und Terminalnummern („0652 EDEKA PASCHMANN“ → „EDEKA PASCHMANN“), damit die Regel auch bei anderen Filialen greift
+  let enthaelt = name.split(/\s+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !/^(gmbh|ag|kg|co|und|der|die|das|e\.?v\.?)$/i.test(w)).slice(0, 2).join(' ');
   let feld = 'name';
   if (!enthaelt) { feld = 'zweck'; enthaelt = (u.zweck || '').split(/\s+/).filter(w => w.length >= 4).slice(0, 2).join(' '); }
   return neueRegel({ feld, enthaelt, kostenartId: wahl.kostenartId, mieterId: wahl.mieterId || null, personId: wahl.personId || null, richtung: u.betrag < 0 ? 'aus' : 'ein', kontoId: null });
@@ -300,7 +414,7 @@ export function umbuchungsKostenart(d, bereichId) {
  */
 export function uebernehmeZeilen(d, zeilen) {
   const idx = indexe(d);
-  let neu = 0, bestaetigt = 0;
+  let neu = 0, bestaetigt = 0, nummern = 0;
   const erledigt = new Set();
   const neuAngelegt = new Map(); // „neu:…“ → in diesem Durchgang angelegtes Darlehen
   for (const { offen: u, wahl } of zeilen) {
@@ -359,6 +473,7 @@ export function uebernehmeZeilen(d, zeilen) {
       if (!k) continue;
       const art = (idx.gruppe.get(k.gruppeId) || d.gruppen.find(g => g.id === k.gruppeId))?.art;
       const betrag = (art === 'einnahme' ? cent : -cent) / 100;
+      nummern += lerneNummern(d, k, u);
       const plan = wahl.planBuchungId && d.buchungen.find(b => b.id === wahl.planBuchungId && b.status === 'geplant');
       if (plan) {
         Object.assign(plan, { status: 'bezahlt', betrag, datum: u.datum, kontoId: u.kontoId, bankSchluessel: u.schluessel, bankName: u.name, bankText, geaendertAm: new Date().toISOString() });
@@ -377,5 +492,5 @@ export function uebernehmeZeilen(d, zeilen) {
   }
   d.bankErledigt.push(...erledigt);
   d.bankOffen = d.bankOffen.filter(u => !erledigt.has(u.schluessel));
-  return { neu, bestaetigt };
+  return { neu, bestaetigt, nummern };
 }

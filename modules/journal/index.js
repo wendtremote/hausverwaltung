@@ -2,6 +2,7 @@
 import { anhaengen, h, optionen, meldung, dialog, herunterladen, kontextmenue, alleKnoepfe } from '../../core/ui.js';
 import { aufteilDialog, loeseKostenart } from '../../core/aufteilen.js';
 import { schnellerfassung } from './schnell.js';
+import { nachUmbuchung, regelDialog, umsatzAusBuchung } from '../bankimport/lernen.js';
 import { neueBuchung as nb } from '../../core/model.js';
 import { betrag, datum, ausCent, MONATE, heuteIso } from '../../core/format.js';
 import { filtereBuchungen, indexe, artVon, buchungenMitBeleg } from '../../core/calc.js';
@@ -89,6 +90,7 @@ function render(el, ctx, params) {
       }
     });
     meldung(`${ids.length} Buchungen geändert.`, { aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
+    if (felder.kostenartId) nachUmbuchung(store, ids);
   };
   const massenleiste = ausgewaehlt.length ? h('div.massenleiste',
     h('strong', `${ausgewaehlt.length} ausgewählt`),
@@ -125,7 +127,7 @@ function render(el, ctx, params) {
       h('td.sel', sel),
       h('td', datumFeld(b.datum, v => aendereBuchung(store, b.id, { datum: v }, 'Datum geändert'), { 'data-fokus': b.id + ':datum' })),
       h('td.bereich', store.bereich(b.bereichId)?.name ?? '?'),
-      h('td', h('select.kostenart', { 'data-fokus': b.id + ':ka', onchange: e => aendereBuchung(store, b.id, { kostenartId: e.target.value }, 'Kostenart geändert') }, kostenartOptionen(store, { wert: b.kostenartId })),
+      h('td', h('select.kostenart', { 'data-fokus': b.id + ':ka', onchange: e => { aendereBuchung(store, b.id, { kostenartId: e.target.value }, 'Kostenart geändert'); nachUmbuchung(store, [b.id]); } }, kostenartOptionen(store, { wert: b.kostenartId })),
         mitBeleg.has(b.id) ? h('a.beleg-link', { href: `#/belege?tab=ablage&jahr=${b.datum.slice(0, 4)}&bereich=${b.bereichId}`, title: 'Beleg vorhanden' }, '📎') : null,
         b.personId && art !== 'forderung' ? h('div.klein.gelb', { title: 'Darlehensnehmer: zählt als Darlehen an diese Person, nicht im Ergebnis' }, '→ verliehen an ' + (store.person(b.personId)?.name || '?')) : null),
       h('td.zahl', betragFeld(b.betrag, v => aendereBuchung(store, b.id, { betrag: v }, 'Betrag geändert'), { 'data-fokus': b.id + ':betrag', class: 'betrag art-' + art })),
@@ -136,6 +138,7 @@ function render(el, ctx, params) {
         h('input', { type: 'checkbox', checked: !!hb, title: hb ? `Handlungsbedarf${b.handlungsbedarf.text ? ': ' + b.handlungsbedarf.text : ''}${b.handlungsbedarf.frist ? ' (bis ' + datum(b.handlungsbedarf.frist) + ')' : ''} – Häkchen weg = erledigt` : 'Handlungsbedarf: hier ist noch etwas zu tun', onchange: e => setzeHandlung(store, b, e.target.checked) }),
         h('button.symbol' + (hb ? '.aktiv' : ''), { type: 'button', title: 'Was ist zu tun? Frist eintragen …', onclick: () => handlungsbedarfDialog(store, b) }, '✎')),
       h('td.nowrap', h('button.symbol', { type: 'button', title: 'In der Monatsmatrix zeigen', onclick: () => ctx.navigiere('matrix', { bereich: b.bereichId, jahr: b.datum.slice(0, 4), ka: b.kostenartId, monat: +b.datum.slice(5, 7) }) }, '▦'),
+        b.bankName && !b.teilNr ? h('button.symbol', { type: 'button', title: 'Regel merken: künftige Kontoauszüge wie diese Buchung zuordnen', onclick: () => { const u = umsatzAusBuchung(b, indexe(store.daten)); if (u) regelDialog(store, u, b.kostenartId); } }, '📌') : null,
         h('button.symbol', { type: 'button', title: 'Auf mehrere Kostenarten aufteilen', onclick: () => teileBuchung(store, b) }, '✂'), h('button.symbol.loeschen', { type: 'button', title: 'Löschen (rückgängig machbar)', onclick: () => loescheBuchungen(store, [b.id]) }, '🗑')),
     );
     tr.addEventListener('contextmenu', ev => kontextmenue(ev, [

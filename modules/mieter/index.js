@@ -1,11 +1,11 @@
 // Modul: Mieter und Mietampel – Sollmiete, Teil- und Barzahlungen, Mieterkonto.
-import { anhaengen, h, optionen, meldung, popover, schliessePopover, bestaetige } from '../../core/ui.js';
+import { anhaengen, h, optionen, meldung, popover, schliessePopover, bestaetige, dialog } from '../../core/ui.js';
 import { betrag, ausCent, datum, MONATE, MONATE_KURZ, heuteIso, parseBetrag, isoAus } from '../../core/format.js';
 import { neuerMieter, neueKostenart } from '../../core/model.js';
 import { legeBuchungAn, betragFeld, kontoOptionen, loescheBuchungen } from '../../core/widgets.js';
-import { mietampel, mieterkonto, sollImMonat, sollVorschlag, mietHinweise, mietKostenart, imVertrag, teileMietzahlungen } from './rechnen.js';
+import { mietampel, mieterkonto, sollImMonat, sollVorschlag, mietHinweise, mietKostenart, imVertrag, teileMietzahlungen, mieterwechsel } from './rechnen.js';
 
-const STATUS_TEXT = { gruen: 'voll bezahlt', gelb: 'Teilzahlung', rot: 'nichts eingegangen', offen: 'noch nicht fällig', keinVertrag: 'kein Vertrag', keinSoll: 'Soll fehlt' };
+const STATUS_TEXT = { gruen: 'voll bezahlt', gelb: 'Teilzahlung', rot: 'nichts eingegangen', offen: 'noch nicht fällig', keinVertrag: 'kein Vertrag', keinSoll: 'Soll fehlt', leerstand: 'Leerstand' };
 
 function render(el, ctx, params) {
   const { store } = ctx;
@@ -31,7 +31,7 @@ function ampelSeite(el, ctx, params) {
   anhaengen(el,
     h('div.filterleiste',
       h('label.feld', h('span', 'Jahr'), h('select', { onchange: e => setze({ jahr: e.target.value }) }, optionen(jahre.map(j => ({ wert: j, text: j })), jahr))),
-      h('div.legende', h('span.l-ampel.gruen', 'voll bezahlt'), h('span.l-ampel.gelb', 'Teilzahlung (Rest)'), h('span.l-ampel.rot', 'nichts eingegangen'), h('span.l-ampel.offen', 'noch nicht fällig')),
+      h('div.legende', h('span.l-ampel.gruen', 'voll bezahlt'), h('span.l-ampel.gelb', 'Teilzahlung (Rest)'), h('span.l-ampel.rot', 'nichts eingegangen'), h('span.l-ampel.offen', 'noch nicht fällig'), h('span.l-ampel.leerstand', 'Leerstand')),
       h('button', { type: 'button', onclick: () => ctx.drucke('mietampel', { jahr }) }, '🖨 Mietampel drucken'),
     ),
     ohneSoll.length ? h('div.banner.warn', `Für ${ohneSoll.length} Mieter ist noch keine Sollmiete hinterlegt. `,
@@ -59,7 +59,7 @@ export function ampelTabelle(ctx, mieterListe, jahr, heute, interaktiv) {
       h('td.zahl', sollAkt === null ? h('span.leise', '–') : betrag(ausCent(sollAkt))),
       am.map(z => {
         const td = h('td.ampel-zelle.' + z.status, { title: `${MONATE[+z.monat.slice(5) - 1]}: ${STATUS_TEXT[z.status]}${z.soll ? `\nSoll ${betrag(ausCent(z.soll))}` : ''}\nGezahlt ${betrag(ausCent(z.ist))}${z.ausGuthaben ? `\nAus Guthaben ${betrag(ausCent(z.ausGuthaben))}` : ''}${z.guthaben ? `\nGuthaben danach ${betrag(ausCent(z.guthaben))}` : ''}${z.zahlungen.length ? '\n' + z.zahlungen.map(b => `${datum(b.datum)} ${betrag(b.betrag)} ${b.kontoId === 'kasse' ? '(bar)' : ''}`).join('\n') : ''}`, tabindex: interaktiv ? 0 : null },
-          z.status === 'gelb' ? h('span', '−' + betrag(ausCent(z.rest))) : z.status === 'gruen' && z.ueber ? h('span', '+' + betrag(ausCent(z.ueber))) : z.status === 'gruen' && z.ausGuthaben ? h('span', { title: 'aus Guthaben' }, '✓ G') : z.status === 'gruen' ? '✓' : z.status === 'rot' ? '✗' : z.status === 'keinSoll' && z.ist ? betrag(ausCent(z.ist)) : '');
+          z.status === 'gelb' ? h('span', '−' + betrag(ausCent(z.rest))) : z.status === 'gruen' && z.ueber ? h('span', '+' + betrag(ausCent(z.ueber))) : z.status === 'gruen' && z.ausGuthaben ? h('span', { title: 'aus Guthaben' }, '✓ G') : z.status === 'gruen' ? '✓' : z.status === 'rot' ? '✗' : z.status === 'leerstand' ? 'L' : z.status === 'keinSoll' && z.ist ? betrag(ausCent(z.ist)) : '');
         if (interaktiv) td.addEventListener('click', () => zahlungsEditor(ctx, td, m, z.monat));
         return td;
       }),
@@ -166,7 +166,18 @@ function verwalten(el, ctx, params) {
             h('button.symbol.loeschen', { type: 'button', title: 'Entfernen', onclick: () => aendere(m.id, { erhoehungen: m.erhoehungen.filter((_, j) => j !== i) }, 'Mieterhöhung entfernt') }, '🗑'))),
           h('button.klein', { type: 'button', onclick: () => aendere(m.id, { erhoehungen: [...(m.erhoehungen || []), { ab: heuteIso(), sollmiete: m.sollmiete, nebenkosten: m.nebenkosten }] }, 'Mieterhöhung angelegt') }, '+ Erhöhung ab Stichtag'),
         ),
+        h('div.erhoehungen',
+          h('strong', 'Leerstand: '),
+          (m.leerstand || []).length ? null : h('span.leise', 'keiner '),
+          (m.leerstand || []).map((l, i) => h('span.erhoehung',
+            'von ', h('input', { type: 'month', value: l.von || '', onchange: ev => aendere(m.id, { leerstand: m.leerstand.map((x, j) => j === i ? { ...x, von: ev.target.value } : x) }, 'Leerstand geändert') }),
+            ' bis ', h('input', { type: 'month', value: l.bis || '', onchange: ev => aendere(m.id, { leerstand: m.leerstand.map((x, j) => j === i ? { ...x, bis: ev.target.value } : x) }, 'Leerstand geändert') }),
+            h('button.symbol.loeschen', { type: 'button', title: 'Entfernen', onclick: () => aendere(m.id, { leerstand: m.leerstand.filter((_, j) => j !== i) }, 'Leerstand entfernt') }, '🗑'))),
+          h('button.klein', { type: 'button', title: 'In diesen Monaten wird keine Miete erwartet (Mietampel grau statt rot)', onclick: () => { const mo = heuteIso().slice(0, 7); aendere(m.id, { leerstand: [...(m.leerstand || []), { von: mo, bis: mo }] }, 'Leerstand angelegt'); } }, '+ Leerstand von–bis'),
+        ),
+        m.nachfolgerId || m.vorgaengerId ? h('p.leise.klein', m.vorgaengerId ? `Nachmieter von ${store.daten.mieter.find(x => x.id === m.vorgaengerId)?.name || '?'}. ` : '', m.nachfolgerId ? `Nachfolger: ${store.daten.mieter.find(x => x.id === m.nachfolgerId)?.name || '?'}.` : '') : null,
         h('div.zeile',
+          m.nachfolgerId ? null : h('button.klein', { type: 'button', title: 'Mieterwechsel: Nachfolger ab einem Datum eintragen', onclick: () => wechselDialog(ctx, m) }, '⇄ Nachfolger eintragen'),
           h('button.klein', { type: 'button', onclick: () => ctx.drucke('mieterkonto', { mieterId: m.id }) }, '🖨 Mieterkonto drucken'),
           h('button.klein', { type: 'button', onclick: () => ctx.navigiere('journal', { jahr: 'alle', mieterId: m.id }) }, 'Zahlungen im Journal'),
           h('button.klein.gefahr', { type: 'button', onclick: async () => {
@@ -180,6 +191,34 @@ function verwalten(el, ctx, params) {
     anhaengen(el, karte);
   }
   if (params.markiert) setTimeout(() => document.getElementById('m-' + params.markiert)?.scrollIntoView({ block: 'center' }), 50);
+}
+
+async function wechselDialog(ctx, m) {
+  const { store } = ctx;
+  const name = h('input', { type: 'text', placeholder: 'Name des Nachmieters' });
+  const einzug = h('input', { type: 'date', value: (() => { const n = new Date(); const j = n.getMonth() === 11 ? n.getFullYear() + 1 : n.getFullYear(); return `${j}-${String((n.getMonth() + 1) % 12 + 1).padStart(2, '0')}-01`; })() });
+  const auszug = h('input', { type: 'date', title: 'Leer lassen = Tag vor dem Einzug' });
+  const geld = wert => h('input.betrag', { type: 'text', value: wert === null || wert === undefined ? '' : betrag(wert), placeholder: '–' });
+  const soll = geld(m.sollmiete), nk = geld(m.nebenkosten);
+  const w = await dialog({ titel: `Mieterwechsel: Nachfolger von ${m.name}`, inhalt: h('div.formular',
+    h('p.hilfe', `${m.name} endet am Tag vor dem Einzug (oder am Auszugsdatum). Liegen dazwischen ganze Monate, sind sie Leerstand. Der Nachmieter bekommt eigene Zeilen in der Monatsmatrix direkt darunter.`),
+    h('label', 'Name', name), h('label', 'Einzug Nachmieter', einzug), h('label', `Auszug ${m.name} (optional)`, auszug),
+    h('label', 'Sollmiete (kalt)', soll), h('label', 'NK-Vorauszahlung', nk)),
+    knoepfe: [{ text: 'Abbrechen', wert: null }, { text: 'Nachfolger eintragen', art: 'primaer', pruefe: () => !!name.value.trim() && !!einzug.value || (meldung('Bitte Name und Einzug angeben', { art: 'fehler' }), false), wert: () => true }] });
+  if (!w) return;
+  const zahl = f => f.value.trim() ? parseBetrag(f.value) : null;
+  const a = auszug.value || null;
+  store.aendere('Mieterwechsel', d => {
+    const neu = mieterwechsel(d, m.id, { name: name.value.trim(), einzug: einzug.value, auszug: a, sollmiete: zahl(soll), nebenkosten: zahl(nk) });
+    // ganze Monate zwischen Auszug und Einzug als Leerstand beim Vormieter vermerken
+    if (neu && a) {
+      const alt = d.mieter.find(x => x.id === m.id);
+      const [j1, m1] = a.slice(0, 7).split('-').map(Number), [j2, m2] = einzug.value.slice(0, 7).split('-').map(Number);
+      const von = new Date(j1, m1, 1), bis = new Date(j2, m2 - 2, 1);
+      if (von <= bis) { const f = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; alt.leerstand = [...(alt.leerstand || []), { von: f(von), bis: f(bis) }]; alt.bis = new Date(new Date(einzug.value + 'T12:00:00').getTime() - 864e5).toISOString().slice(0, 10); }
+    }
+  });
+  meldung(`Nachfolger ${name.value.trim()} ab ${datum(einzug.value)} eingetragen.`, { art: 'ok', aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
 }
 
 function neu(store, bereichId) {

@@ -2,8 +2,8 @@
 // Jede Änderung am Format erhöht DATEN_VERSION und bekommt eine Migration in MIGRATIONEN.
 
 export const SCHEMA = 'hausverwaltung';
-export const DATEN_VERSION = 5;
-export const APP_VERSION = '4.6.1 (Umsätze einfügen, Versionsanzeige)';
+export const DATEN_VERSION = 6;
+export const APP_VERSION = '4.7.0 (Mieterwechsel, Leerstand, Telefonbuch, Vertragsnummern, Bargeld laut Bank)';
 export const APP_STAND = '05.12.2026';
 
 /** Gruppen-Arten: wie eine Gruppe im Ergebnis zählt */
@@ -90,6 +90,7 @@ export function leereDaten() {
     // Phase 4
     belege: [],          // Belegablage (Dateien liegen in Google Drive oder lokal im Browser)
     jahresabschluesse: [], // Protokoll der Jahreswechsel
+    kontakte: [],        // Telefonbuch
   };
 }
 
@@ -196,6 +197,7 @@ export function neuerMieter(werte = {}) {
     sollmiete: werte.sollmiete ?? null,     // Miete (kalt bzw. wie bisher in der Tabelle) je Monat
     nebenkosten: werte.nebenkosten ?? null, // Nebenkostenvorauszahlung je Monat
     erhoehungen: werte.erhoehungen ?? [],   // [{ab:'YYYY-MM-DD', sollmiete, nebenkosten}]
+    leerstand: werte.leerstand ?? [],       // [{von:'YYYY-MM', bis:'YYYY-MM'}] keine Miete erwartet
   };
 }
 
@@ -260,7 +262,30 @@ export const MIGRATIONEN = {
     d.version = 5;
     return d;
   },
+  // 5 → 6: Telefonbuch, Leerstand je Mieter
+  5: d => {
+    d.kontakte = d.kontakte || [];
+    d.mieter = (d.mieter || []).map(m => ({ leerstand: [], ...m }));
+    d.version = 6;
+    return d;
+  },
 };
+
+/** Kontakt im Telefonbuch */
+export function neuerKontakt(werte = {}) {
+  return {
+    id: werte.id ?? neueId('t'),
+    name: werte.name ?? '',
+    firma: werte.firma ?? '',
+    kategorie: werte.kategorie ?? '',   // z. B. Mieter, Handwerker, Amt, Versorger, Bank, Privat
+    telefon: werte.telefon ?? '',
+    mobil: werte.mobil ?? '',
+    email: werte.email ?? '',
+    adresse: werte.adresse ?? '',
+    notiz: werte.notiz ?? '',
+    mieterId: werte.mieterId ?? null,
+  };
+}
 
 /**
  * Bringt beliebige gespeicherte Daten auf den aktuellen Stand.
