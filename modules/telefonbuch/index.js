@@ -1,7 +1,8 @@
 // Modul: Telefonbuch – Kontakte (Mieter, Handwerker, Ämter, Versorger …) mit Suche.
 import { anhaengen, h, optionen, meldung, bestaetige } from '../../core/ui.js';
 import { neuerKontakt } from '../../core/model.js';
-import { sucheKontakte, KATEGORIEN, telLink } from './rechnen.js';
+import { sucheKontakte, KATEGORIEN, telLink, fuegeKontakteEin } from './rechnen.js';
+import { dekodiere, zerlegeCsv, erkenneTrenner } from '../bankimport/csv.js';
 
 const zustand = { suche: '', kategorie: '' };
 
@@ -32,11 +33,20 @@ function render(el, ctx, params) {
     });
     meldung(n ? `${n} Mieter übernommen – Nummern bitte ergänzen.` : 'Alle aktuellen Mieter stehen schon im Telefonbuch.', { art: 'ok' });
   };
+  const datei = h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true, onchange: async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const text = dekodiere(await f.arrayBuffer());
+    const zeilen = zerlegeCsv(text, erkenneTrenner(text));
+    let erg;
+    store.aendere(`Telefonbuch importiert (${f.name})`, d => { d.kontakte = d.kontakte || []; erg = fuegeKontakteEin(d.kontakte, zeilen, neuerKontakt); });
+    meldung(`${erg.neu} Kontakte neu, ${erg.ergaenzt} ergänzt, ${erg.gleich} schon vorhanden.`, { art: 'ok', dauer: 8000, aktion: { text: 'Rückgängig', fn: () => store.rueckgaengig() } });
+  } });
   const feld = (k, name, titel, attrs = {}) => h('label.feld' + (attrs.breit ? '.breit' : ''), h('span', titel),
     h('input', { type: attrs.typ || 'text', value: k[name] || '', 'data-fokus': `${k.id}:${name}`, placeholder: attrs.platzhalter || '', onchange: e => aendere(k.id, { [name]: e.target.value.trim() }) }));
   anhaengen(el,
     h('div.seitenkopf', h('h1', 'Telefonbuch'),
       h('div.aktionen', h('button.primaer', { type: 'button', onclick: neu }, '+ Neuer Kontakt'),
+        h('button', { type: 'button', title: 'CSV mit Spalten Name;Firma;Kategorie;Telefon;Mobil;Weitere;E-Mail;Notiz – Doppelte werden zusammengelegt', onclick: () => datei.click() }, '⇪ Importieren'), datei,
         store.daten.mieter.length ? h('button', { type: 'button', title: 'Aktuelle Mieter als Kontakte anlegen (ohne doppelte)', onclick: ausMietern }, 'Mieter übernehmen') : null)),
     h('div.filterleiste', such,
       h('label.feld', h('span', 'Kategorie'), h('select', { onchange: e => { zustand.kategorie = e.target.value; ctx.app.zeigeSeite({ scrollBehalten: true }); } },
@@ -50,12 +60,15 @@ function render(el, ctx, params) {
     h('div.kontakt-kopf',
       h('strong', k.name || k.firma || '(ohne Namen)'), k.firma && k.name ? h('span.leise', ' · ' + k.firma) : null, k.kategorie ? h('span.marke-klein', k.kategorie) : null,
       h('span.kontakt-schnell', k.telefon ? h('a', { href: telLink(k.telefon), title: 'Anrufen' }, '📞 ' + k.telefon) : null, k.mobil ? h('a', { href: telLink(k.mobil), title: 'Anrufen' }, '📱 ' + k.mobil) : null,
+        (k.weitere || []).map(nr => h('a', { href: telLink(nr), title: 'Anrufen' }, '☎ ' + nr)),
         k.email ? h('a', { href: 'mailto:' + k.email }, '✉ ' + k.email) : null)),
+    k.notiz ? h('div.klein.leise', k.notiz) : null,
     h('details', { open: !k.name && !k.firma && !k.telefon }, h('summary.klein', 'bearbeiten'),
       h('div.mieter-zeile',
         feld(k, 'name', 'Name'), feld(k, 'firma', 'Firma'),
         h('label.feld', h('span', 'Kategorie'), h('input', { type: 'text', value: k.kategorie || '', list: 'tel-kategorien', 'data-fokus': `${k.id}:kategorie`, onchange: e => aendere(k.id, { kategorie: e.target.value.trim() }) })),
-        feld(k, 'telefon', 'Telefon', { typ: 'tel' }), feld(k, 'mobil', 'Mobil', { typ: 'tel' }), feld(k, 'email', 'E-Mail', { typ: 'email' }),
+        feld(k, 'telefon', 'Telefon', { typ: 'tel' }), feld(k, 'mobil', 'Mobil', { typ: 'tel' }),
+        h('label.feld', h('span', 'Weitere Nummern'), h('input', { type: 'text', value: (k.weitere || []).join(', '), placeholder: 'mit Komma trennen', 'data-fokus': `${k.id}:weitere`, onchange: e => aendere(k.id, { weitere: e.target.value.split(',').map(x => x.trim()).filter(Boolean) }) })), feld(k, 'email', 'E-Mail', { typ: 'email' }),
         feld(k, 'adresse', 'Adresse', { breit: true }), feld(k, 'notiz', 'Notiz', { breit: true, platzhalter: 'z. B. Heizung, Notdienst, Kundennummer' })),
       h('div.zeile', h('button.klein.gefahr', { type: 'button', onclick: async () => { if (await bestaetige(`Kontakt „${k.name || k.firma || 'ohne Namen'}“ löschen?`, { ja: 'Löschen', gefahr: true })) store.aendere('Kontakt gelöscht', d => { d.kontakte = d.kontakte.filter(x => x.id !== k.id); }); } }, 'Löschen'))),
   ))));
